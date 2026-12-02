@@ -83,7 +83,9 @@ export const canPlayFile = (edge: Edge) => edge.sliderEdge === undefined;
 
 export function sameVoice(a: Voice, b: Voice): boolean {
   if (a.kind === "file" || b.kind === "file") {
-    return a.kind === "file" && b.kind === "file" && a.file.toLowerCase() === b.file.toLowerCase() && a.volume === b.volume;
+    return (
+      a.kind === "file" && b.kind === "file" && a.file.toLowerCase() === b.file.toLowerCase() && a.volume === b.volume
+    );
   }
   return (
     a.normalSet === b.normalSet &&

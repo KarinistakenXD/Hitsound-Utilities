@@ -65,9 +65,7 @@ describe("copyHitsounds", () => {
         objects: ["0,0,1000,1,2,0:0:0:0:", "0,0,1500,1,8,3:0:0:0:"],
       }),
     );
-    const target = parseBeatmap(
-      sampleMap({ mode: Mode.Standard, timing, objects: ["0,0,1000,2,0,L|140:0,1,140"] }),
-    );
+    const target = parseBeatmap(sampleMap({ mode: Mode.Standard, timing, objects: ["0,0,1000,2,0,L|140:0,1,140"] }));
     copyHitsounds(source, target, files, opts);
     expect(objectsOf(target)).toEqual(["0,0,1000,2,0,L|140:0,1,140,2|8,0:0|3:0,0:0:0:0:"]);
     expect(playedSounds(target).map((s) => s.name)).toEqual([

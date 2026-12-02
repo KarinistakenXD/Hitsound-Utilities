@@ -88,10 +88,13 @@ export function parseBeatmap(text: string): Beatmap {
 
     const kv = /^([A-Za-z]+)\s*:\s*(.*)$/.exec(line);
     const settings =
-      section === "General" ? map.general
-      : section === "Metadata" ? map.metadata
-      : section === "Difficulty" ? map.difficulty
-      : undefined;
+      section === "General"
+        ? map.general
+        : section === "Metadata"
+          ? map.metadata
+          : section === "Difficulty"
+            ? map.difficulty
+            : undefined;
     if (kv && settings) settings.set(kv[1]!, kv[2]!.trim());
     bucket.push(line);
   }

@@ -41,7 +41,11 @@ describe.runIf(mapsDir)("real maps", () => {
     ? readdirSync(mapsDir)
         .map((d) => join(mapsDir, d))
         .filter((d) => statSync(d).isDirectory())
-        .flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".osu")).map((f) => join(d, f)))
+        .flatMap((d) =>
+          readdirSync(d)
+            .filter((f) => f.endsWith(".osu"))
+            .map((f) => join(d, f)),
+        )
     : [];
   it.each(files)("round-trips %s", (file) => {
     const text = readFileSync(file, "utf8");
