@@ -64,11 +64,10 @@ export function copyHitsounds(source: Beatmap, target: Beatmap, files: string[],
     }
     report.placed += placed.length;
 
-    const noteHitnormal = placed.some(([, v]) => v.kind === "sample");
     for (const voice of leftover) {
       for (const { name, volume } of sampleNames(voice)) {
-        // A note at this time already plays a hitnormal; don't stack another one.
-        if (noteHitnormal && voice.kind === "sample" && name.includes("-hitnormal")) continue;
+        // A hitnormal is note feedback; on its own in the storyboard it's a phantom tap.
+        if (voice.kind === "sample" && name.includes("-hitnormal")) continue;
         if (!options.storyboardLeftovers) {
           report.dropped.push({ time, sound: name, reason: "no free note" });
           continue;

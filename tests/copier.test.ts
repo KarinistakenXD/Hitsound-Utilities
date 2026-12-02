@@ -125,3 +125,13 @@ describe("mergeSampleTiming", () => {
     expect(lines(serializeBeatmap(map))).toEqual(lines(text));
   });
 });
+
+describe("storyboard leftovers", () => {
+  it("never storyboards a hitnormal on its own", () => {
+    const source = mania(["64,192,1000,1,2,0:0:1:0:", "64,192,1250,1,0,0:0:1:0:"]);
+    const target = mania([]);
+    const report = copyHitsounds(source, target, files, opts);
+    expect(storyboardSamples(target)).toEqual([{ time: 1000, layer: 0, file: "soft-hitwhistle.wav", volume: 50 }]);
+    expect(report.dropped).toEqual([]);
+  });
+});
