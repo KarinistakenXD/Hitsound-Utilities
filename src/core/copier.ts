@@ -104,17 +104,15 @@ function groupByTime(edges: Edge[]): Edge[][] {
 
 // Decides which voice goes on which note. Sample voices are placed first (they need a
 // note to sound right); files can always fall back to the storyboard.
-export function fitVoices(voices: Voice[], slots: Edge[]): { placed: [Edge, Voice][]; leftover: Voice[] } {
+function fitVoices(voices: Voice[], slots: Edge[]): { placed: [Edge, Voice][]; leftover: Voice[] } {
   const files = voices.filter((v) => v.kind === "file");
   const samples = mergeUntil(
     voices.filter((v) => v.kind === "sample"),
     slots.length,
   );
-  const sorted = [...slots].sort((a, b) => a.column - b.column);
+  const free = [...slots].sort((a, b) => a.column - b.column);
   const placed: [Edge, Voice][] = [];
   const leftover: Voice[] = [];
-
-  const free = [...sorted];
   for (const voice of samples) {
     const edge = free.shift();
     if (edge) placed.push([edge, voice]);
