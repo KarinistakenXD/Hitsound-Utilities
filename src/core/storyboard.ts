@@ -26,7 +26,10 @@ export function formatSample(s: StoryboardSample): string {
 // Replaces every storyboard sample in [Events]. New lines go where osu! puts them: after
 // the "//Storyboard Sound Samples" comment, or at the end of the section.
 export function setStoryboardSamples(map: Beatmap, samples: StoryboardSample[]) {
-  const lines = samples.slice().sort((a, b) => a.time - b.time).map(formatSample);
+  const lines = samples
+    .slice()
+    .sort((a, b) => a.time - b.time)
+    .map(formatSample);
   for (const bucket of [map.head, map.middle]) {
     const start = bucket.indexOf("[Events]");
     if (start < 0) continue;

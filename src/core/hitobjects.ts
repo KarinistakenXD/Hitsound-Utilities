@@ -57,7 +57,10 @@ export const sliderSlides = (o: HitObject) => Number(o.fields[6]) || 1;
 // Sliders may omit edgeSounds/edgeSets/hitSample; fill them in before editing one edge.
 function ensureEdgeFields(o: HitObject) {
   const edges = sliderSlides(o) + 1;
-  if (o.fields.length < 9) o.fields[8] = Array(edges).fill(o.fields[4] ?? "0").join("|");
+  if (o.fields.length < 9)
+    o.fields[8] = Array(edges)
+      .fill(o.fields[4] ?? "0")
+      .join("|");
   if (o.fields.length < 10) o.fields[9] = Array(edges).fill("0:0").join("|");
   if (o.fields.length < 11) o.fields[10] = "0:0:0:0:";
 }

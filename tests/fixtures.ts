@@ -9,11 +9,7 @@ export function sampleMap(opts: {
   timing?: string[];
   objects?: string[];
 }): string {
-  const timing = opts.timing ?? [
-    "0,500,4,2,0,60,1,0",
-    "1003,-100,4,2,0,40,0,0",
-    "2000,-50,4,2,1,50,0,1",
-  ];
+  const timing = opts.timing ?? ["0,500,4,2,0,60,1,0", "1003,-100,4,2,0,40,0,0", "2000,-50,4,2,1,50,0,1"];
   const objects = opts.objects ?? ["256,192,1000,1,2,0:0:0:0:", "256,192,1500,1,0,0:0:0:0:"];
   return [
     "osu file format v14",

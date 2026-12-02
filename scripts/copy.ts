@@ -14,9 +14,13 @@ if (!dir) {
 }
 
 const files = readdirSync(dir);
-const diffs = loadDifficulties(files.map((name) => ({ name, text: name.endsWith(".osu") ? readFileSync(join(dir, name), "utf8") : "" })));
+const diffs = loadDifficulties(
+  files.map((name) => ({ name, text: name.endsWith(".osu") ? readFileSync(join(dir, name), "utf8") : "" })),
+);
 const sourceName = args.includes("--source") ? args[args.indexOf("--source") + 1] : undefined;
-const sourceIndex = sourceName ? diffs.findIndex((d) => versionOf(d.map) === sourceName) : guessSource(diffs.map((d) => d.map));
+const sourceIndex = sourceName
+  ? diffs.findIndex((d) => versionOf(d.map) === sourceName)
+  : guessSource(diffs.map((d) => d.map));
 const source = sourceIndex === undefined ? undefined : diffs[sourceIndex];
 if (!source) {
   console.error("No source difficulty found; pass --source <difficulty name>.");
