@@ -45,7 +45,7 @@ describe("copyHitsounds", () => {
     const source = mania(["64,192,1000,1,0,0:0:0:0:Kick.wav", "192,192,1000,1,0,0:0:0:0:Snare.wav"]);
     const target = mania(["64,192,1000,1,0,0:0:0:0:"]);
     const report = copyHitsounds(source, target, files, { ...opts, storyboardLeftovers: false });
-    expect(report.dropped).toEqual([{ time: 1000, sound: "Snare.wav", reason: "no free note" }]);
+    expect(report.dropped).toEqual([{ time: 1000, sound: "Snare.wav", reason: "no-free-note" }]);
     expect(storyboardSamples(target)).toEqual([]);
   });
 
