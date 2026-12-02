@@ -17,10 +17,17 @@ export const defaultOptions = (target: Beatmap): CopyOptions => ({
   storyboardLeftovers: modeOf(target) === Mode.Mania,
 });
 
+export type DropReason =
+  | "no-note" // the target has no note near this time: normal for easier difficulties
+  | "no-free-note" // the chord has fewer notes than the sounds need
+  | "skin-sample" // index 0 sounds come from the skin and have no file to storyboard
+  | "missing-file"
+  | "slider-edge-volume"; // edge placed, but its own index/volume couldn't be kept
+
 export interface DroppedSound {
   time: number;
   sound: string;
-  reason: string;
+  reason: DropReason;
 }
 
 export interface CopyReport {
@@ -69,16 +76,16 @@ export function copyHitsounds(source: Beatmap, target: Beatmap, files: string[],
         // A hitnormal is note feedback; on its own in the storyboard it's a phantom tap.
         if (voice.kind === "sample" && name.includes("-hitnormal")) continue;
         if (!options.storyboardLeftovers) {
-          report.dropped.push({ time, sound: name, reason: "no free note" });
+          report.dropped.push({ time, sound: name, reason: slots.length ? "no-free-note" : "no-note" });
           continue;
         }
         if (voice.kind === "sample" && voice.index === 0) {
-          report.dropped.push({ time, sound: name, reason: "skin sample can't go in the storyboard" });
+          report.dropped.push({ time, sound: name, reason: "skin-sample" });
           continue;
         }
         const file = voice.kind === "file" ? fileIndex.get(name.toLowerCase()) : findSampleFile(fileIndex, name);
         if (!file) {
-          report.dropped.push({ time, sound: name, reason: "file not in the mapset folder" });
+          report.dropped.push({ time, sound: name, reason: "missing-file" });
           continue;
         }
         storyboard.push({ time: Math.round(time), layer: 0, file, volume });
@@ -201,7 +208,7 @@ function writeVoice(map: Beatmap, edge: Edge, voice: Voice, report: CopyReport) 
     report.dropped.push({
       time: edge.time,
       sound: `index ${voice.index}, volume ${voice.volume}`,
-      reason: "a slider edge can't have its own index or volume",
+      reason: "slider-edge-volume",
     });
   }
 }
