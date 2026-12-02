@@ -1,48 +1,40 @@
 // Command-line hitsound copy, mostly for checking the core against real mapsets.
-//   npx tsx scripts/copy.ts <mapset folder> [--source <version>] [--write]
+//   npx tsx scripts/copy.ts <mapset folder> [--source <difficulty name>] [--write]
+// --write replaces the files without a backup; keep your own copy.
 import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Mode, modeOf, parseBeatmap, serializeBeatmap, versionOf } from "../src/core/beatmap";
-import { copyHitsounds, defaultOptions } from "../src/core/copier";
-import { guessSource } from "../src/core/mapset";
+import { versionOf } from "../src/core/beatmap";
+import { defaultOptions } from "../src/core/copier";
+import { canReceiveHitsounds, guessSource, loadDifficulties, planCopy } from "../src/core/mapset";
 
-const [dir, ...rest] = process.argv.slice(2);
+const [dir, ...args] = process.argv.slice(2);
 if (!dir) {
-  console.error("usage: copy.ts <mapset folder> [--source <version>] [--write]");
+  console.error("usage: copy.ts <mapset folder> [--source <difficulty name>] [--write]");
   process.exit(1);
 }
-const flag = (name: string) => rest[rest.indexOf(name) + 1];
+
 const files = readdirSync(dir);
-const diffs = files
-  .filter((f) => f.endsWith(".osu"))
-  .map((file) => ({ file, map: parseBeatmap(readFileSync(join(dir, file), "utf8")) }));
-
-const source = rest.includes("--source")
-  ? diffs.find((d) => versionOf(d.map) === flag("--source"))
-  : guessSource(diffs.map((d) => d.map)) !== undefined
-    ? diffs[guessSource(diffs.map((d) => d.map))!]
-    : undefined;
+const diffs = loadDifficulties(files.map((name) => ({ name, text: name.endsWith(".osu") ? readFileSync(join(dir, name), "utf8") : "" })));
+const sourceName = args.includes("--source") ? args[args.indexOf("--source") + 1] : undefined;
+const sourceIndex = sourceName ? diffs.findIndex((d) => versionOf(d.map) === sourceName) : guessSource(diffs.map((d) => d.map));
+const source = sourceIndex === undefined ? undefined : diffs[sourceIndex];
 if (!source) {
-  console.error("No source difficulty found; pass --source <version>.");
+  console.error("No source difficulty found; pass --source <difficulty name>.");
   process.exit(1);
 }
-console.log(`source: [${versionOf(source.map)}]`);
 
-for (const target of diffs) {
-  if (target === source) continue;
-  const name = `[${versionOf(target.map)}]`;
-  if (modeOf(target.map) === Mode.Taiko) {
-    console.log(`${name} skipped (taiko)`);
-    continue;
-  }
-  const report = copyHitsounds(source.map, target.map, files, defaultOptions(target.map));
+console.log(`source: [${versionOf(source.map)}]`);
+const targets = diffs.filter((d) => d !== source && canReceiveHitsounds(d.map));
+for (const result of planCopy(source, targets, files, defaultOptions)) {
+  const { placed, storyboarded, dropped, timingPointsAdded } = result.report;
   console.log(
-    `${name} placed ${report.placed}, storyboard ${report.storyboarded}, ` +
-      `dropped ${report.dropped.length}, greenlines +${report.timingPointsAdded}`,
+    `${result.file}: placed ${placed}, storyboard ${storyboarded}, dropped ${dropped.length}, greenlines +${timingPointsAdded}`,
   );
-  if (rest.includes("--write")) {
-    const path = join(dir, target.file);
-    writeFileSync(path + ".tmp", serializeBeatmap(target.map));
+  if (args.includes("--write") && result.changed) {
+    const path = join(dir, result.file);
+    // Write next to the file and rename over it: this replaces a hardlink instead of
+    // writing through it into osu!lazer's file store.
+    writeFileSync(path + ".tmp", result.text);
     renameSync(path + ".tmp", path);
   }
 }
