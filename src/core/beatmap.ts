@@ -30,6 +30,7 @@ export interface HitObject {
 export interface Beatmap {
   bom: boolean;
   eol: string;
+  background?: string;
   // Raw lines around the two parsed blocks: `head` ends with "[TimingPoints]", `middle`
   // runs from after the last timing point through "[HitObjects]", `tail` is the rest.
   head: string[];
@@ -84,6 +85,9 @@ export function parseBeatmap(text: string): Beatmap {
     if (section === "HitObjects" && isEntry) {
       map.hitObjects.push(parseHitObject(line));
       continue;
+    }
+    if (section === "Events" && map.background === undefined) {
+      map.background = /^\s*(?:0|Background)\s*,\s*0\s*,\s*"([^"]+)"\s*(?:,|$)/i.exec(line)?.[1];
     }
 
     const kv = /^([A-Za-z]+)\s*:\s*(.*)$/.exec(line);

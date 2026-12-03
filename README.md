@@ -3,9 +3,8 @@
 A desktop tool for hitsounding osu! mapsets. It runs on Windows, Linux and macOS (Apple
 silicon and Intel).
 
-This first version does one job: **copy every hitsound from your hitsound difficulty to
-the other difficulties in one click.** Hitsound checks (inconsistencies, unused and missing
-files) and a delay fixer for samples are planned next.
+Use **Copy Hitsound** to copy hitsounds between difficulties of the same mode. Use
+**Detection** to review hitsound placement and possible sample delays in the same mapset.
 
 It builds on two tools by dudehacker, [Magic-Copy](https://github.com/dudehacker/Magic-Copy)
 and [Hitsound-Detective](https://github.com/dudehacker/Hitsound-Detective), and on the
@@ -15,14 +14,34 @@ look of [Mapset Verifier](https://github.com/Naxesss/MapsetVerifier).
 
 ## Using it
 
-1. Start the app. On Windows it finds `%LOCALAPPDATA%\osu!\Songs` by itself. Elsewhere,
-   click the folder button at the top right and pick your Songs folder once.
-2. The mapset you saved most recently is selected. Save in the editor and press refresh
-   to switch to whatever you're working on.
-3. The source is the difficulty named like `hs`, `hitsounds` or `keysound`. Pick another
-   one if that guess is wrong. Untick any difficulty that should keep its own hitsounds.
+1. Start the app. On Windows it looks for `%LOCALAPPDATA%\osu!\Songs`. If it cannot find
+   a Songs folder, **Settings** opens so you can choose the osu!stable installation or its
+   Songs folder. This build supports osu!stable's loose mapset folders. osu!lazer storage
+   is unsupported.
+2. Auto-detection follows the most recently saved mapset every 30 seconds. Open **Mapsets**
+   to pick a different mapset or browse another folder. Turn off **Auto-detect mapset** in
+   Settings to keep a manual selection. Use the reload icon to reread the selected mapset
+   immediately. The folder icon opens that mapset's directory.
+3. The reference is the difficulty named like `hs`, `hitsounds` or `keysound`. Pick another
+   with the reference selector if that guess is wrong. Untick any difficulty that should
+   keep its own hitsounds. Mode icons are colored by local, no-mod star estimates using
+   [rosu-pp-js](https://github.com/MaxOhn/rosu-pp-js) and osu!'s star color spectrum.
 4. Read the preview, then press **Copy hitsounds**. The old files are backed up first, and
    the green box shows where.
+5. Open **Detection** to compare each difficulty against a reference. **Resolve this**
+   opens the copy preview with the affected difficulty selected. For a missing note,
+   open the named difficulty in osu! and use the timestamp link. Use the reload icon after an
+   editor save. The tabs share the mapset and have separate reference controls.
+6. Detection automatically checks sample delay on entry. Expand **Sample delay** to
+   review possible delays. Click a filename to highlight it in Explorer or Finder, or
+   open the mapset folder on Linux or when the named file is missing.
+
+### Sample delay
+
+Detection flags estimated onsets later than 5 ms. It checks root WAV and OGG files, excluding
+the mapset's song. It counts files it cannot check, including samples above 16 MiB or 30 seconds.
+OGG decoding depends on the platform's webview. Verify each warning by ear and make any
+changes in an external audio editor. Detection leaves audio and beatmap references untouched.
 
 ## What a copy does
 
@@ -52,43 +71,81 @@ Backups go to the app's data folder (`%APPDATA%\io.github.karinistakenxd.hitsoun
 on Windows), never into the Songs folder, because osu! would include them in an `.osz`
 export.
 
-## Building
+## Run from source
 
-You need Node 22+, a Rust toolchain, and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
-for your platform. On Windows that means the MSVC build tools and WebView2.
+Use Node.js 22.12 or newer. From the repository root, run `npm ci` to install the
+dependencies in the lockfile. If PowerShell blocks `npm.ps1`, use `npm.cmd` in the
+commands below.
 
-```sh
-npm install
-npm run tauri dev      # run the app
-npm run tauri build    # installer in src-tauri/target/release/bundle
-npm test               # core tests
-```
+### Hitsound Detective in the terminal
 
-Pushing a `v*` tag builds installers for all four platforms on GitHub Actions and attaches
-them to a draft release. The macOS builds aren't signed, so the first launch needs
-right-click → Open.
-
-### Working on the UI without Tauri
+Pass the folder that contains the mapset's `.osu` files. The terminal checker and
+the TypeScript tests run with Node.js and npm.
 
 ```sh
-HSTOOL_SONGS=/path/to/a/copy/of/Songs npm run dev
+npm run detective -- "<mapset folder>"
+npm run detective -- "<mapset folder>" --source "<difficulty name>" --details
 ```
 
-This serves the app to a normal browser, with `vite.config.ts` standing in for the Rust
-file commands. Point it at a copy: it writes to that folder.
+Detective guesses the reference by the same naming rule as the copier. Use `--source` to
+select its exact difficulty name. It reports timestamped differences between difficulties
+of the same mode (except taiko). It matches each sound once within ±2 ms by normalized sample
+name (without the audio extension) and volume. Implicit hitnormals are excluded. Sounds at
+times without a target note edge get a separate count because the difference may be intentional.
 
-### Checking the copier on real maps
+When a reference sound placed on a note matches a target storyboard event, Detective
+reports the placement separately from missing sound. It distinguishes a storyboard match
+with no target note from one with target notes nearby. The report describes the chart data
+and leaves the placement decision to the mapper.
+
+Detective leaves the files on disk untouched. It checks named samples by relative filename
+and extension, ignoring case. The CLI checks subfolders and shows up to five examples per
+category unless you pass `--details`. The desktop report checks named samples in the mapset
+root. The comparison covers note edges and embedded storyboard samples. It skips slider
+ticks, external `.osb` samples and unused-file checks. Open the app's **Detection** tab to
+scan audio files for possible delay.
+
+### Run or build the desktop app
+
+Install Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your
+platform. On Windows that includes the MSVC build tools and WebView2. After `npm ci`, run
+the app with `npm run tauri dev` or build an installer with `npm run tauri build`.
+The local installer goes in `src-tauri/target/release/bundle`.
+
+Pushing a `v*` tag builds installers for Windows, Linux, and both macOS architectures
+and attaches them to a draft GitHub release. The macOS installers are unsigned.
+
+### Preview the UI in a browser
+
+With a copy of your Songs folder, run one of the following and open the local URL Vite
+prints. The preview uses a development file API. Applying a copy writes to the test folder.
 
 ```sh
-npx tsx scripts/copy.ts "<mapset folder>"              # dry run, prints what would change
-HSTOOL_MAPS="<folder of mapsets>" npm test             # every .osu must round-trip unchanged
+HSTOOL_SONGS="/path/to/a/copy/of/Songs" npm run dev
 ```
+
+```powershell
+$env:HSTOOL_SONGS = 'C:\path\to\a\copy\of\Songs'
+npm.cmd run dev
+```
+
+### Run the tests or preview a copy
+
+```sh
+npm test
+npm test -- tests/detective.test.ts tests/sample-delay.test.ts
+npm exec -- tsx scripts/copy.ts "<mapset folder>"
+```
+
+The copy command previews changes by default. Use the desktop app to apply a copy
+with backups. Set the `HSTOOL_MAPS` environment variable to a folder of mapsets
+before running `npm test` to check that the parser can round-trip those `.osu` files.
 
 ## Layout
 
-- `src/core`: `.osu` parsing and the copier. Plain TypeScript with no file access, so it's
+- `src/core`: `.osu` parsing, the copier and Detective. Plain TypeScript with no file access, so it's
   testable and reusable.
 - `src/app`: the React UI (Mantine).
-- `src-tauri`: the desktop shell and its four file commands.
-- `scripts`: the command-line copy.
+- `src-tauri`: the desktop shell, local mapset and media access, file reveal and copier backups.
+- `scripts`: command-line tools for copy and Detective.
 - `tests`: Vitest.

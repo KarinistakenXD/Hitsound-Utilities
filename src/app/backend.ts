@@ -1,4 +1,4 @@
-// The four file operations the UI needs, implemented by the Rust side (src-tauri).
+// File operations for the UI, implemented by the Rust side (src-tauri).
 // In a plain browser (`npm run dev` without Tauri) the same calls go to a small dev
 // server in vite.config.ts, so the UI can be worked on and tested in any browser.
 import { invoke } from "@tauri-apps/api/core";
@@ -26,9 +26,23 @@ async function call<T>(command: string, args: Record<string, unknown> = {}): Pro
 
 export const defaultSongsFolder = () => call<string | null>("default_songs_folder");
 
+export const resolveSongsFolder = (path: string) => call<string>("resolve_songs_folder", { path });
+
 export const recentMapsets = (songs: string, limit = 30) => call<MapsetFolder[]>("recent_mapsets", { songs, limit });
 
 export const readMapset = (dir: string) => call<MapsetFiles>("read_mapset", { dir });
+
+export async function readMapsetMedia(dir: string, name: string): Promise<ArrayBuffer> {
+  if (inTauri) return invoke<ArrayBuffer>("read_mapset_media", { dir, name });
+  const res = await fetch("/dev-api/read_mapset_media", { method: "POST", body: JSON.stringify({ dir, name }) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.arrayBuffer();
+}
+
+export async function revealMapsetFile(dir: string, name?: string) {
+  if (!inTauri) throw new Error("Opening the mapset folder is available in the desktop app.");
+  await invoke("reveal_mapset_file", { dir, name: name ?? null });
+}
 
 export const writeDifficulties = (dir: string, files: { name: string; text: string }[]) =>
   call<string>("write_difficulties", { dir, files, stamp: new Date().toISOString().replace(/[:.]/g, "-") });

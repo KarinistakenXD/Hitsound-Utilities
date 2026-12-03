@@ -1,0 +1,232 @@
+.workbench-shell {
+  --workbench-base: #151d28;
+  --workbench-inset: #18212e;
+  --workbench-panel: #202b39;
+  --workbench-line: #344254;
+  background: var(--workbench-base);
+}
+
+.workbench-header {
+  background: #171f2b;
+  border-color: #344254;
+}
+
+.workbench-cover {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 118px;
+  display: flex;
+  align-items: flex-end;
+  background: linear-gradient(115deg, #253349, #1c2431 65%, #34445a);
+}
+
+.cover-art,
+.cover-art::after {
+  position: absolute;
+  inset: 0;
+}
+
+.cover-art {
+  z-index: -1;
+}
+
+.cover-art::after {
+  content: "";
+  background: linear-gradient(90deg, rgb(12 18 28 / 86%), rgb(12 18 28 / 48%) 64%, rgb(12 18 28 / 12%)),
+    linear-gradient(0deg, rgb(12 18 28 / 58%), transparent 68%);
+}
+
+.cover-copy {
+  color: #f3f6fb;
+  min-width: 0;
+  padding: 10px 14px;
+}
+
+.cover-count {
+  color: #c1ccdb;
+}
+
+.mapset-toolbar {
+  padding: 2px;
+  border: 1px solid #53657a;
+  border-radius: 5px;
+  background: #172332;
+}
+
+.mapset-toolbar .toolbar-button + .toolbar-button {
+  border-inline-start: 1px solid #415164;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.toolbar-button {
+  color: #dbe9f8;
+  height: 25px;
+  min-height: 25px;
+  width: 30px;
+  min-width: 30px;
+}
+
+.toolbar-button:hover {
+  background: #324259;
+}
+
+.workbench-tab-strip {
+  padding: 5px 10px;
+  background: var(--workbench-inset);
+  border-block: 1px solid var(--workbench-line);
+}
+
+.workbench-tabs {
+  position: relative;
+  display: flex;
+  width: min(272px, 64%);
+}
+
+.workbench-tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-dark-1);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  justify-content: center;
+  padding: 5px 8px;
+  min-height: 30px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.workbench-tab:hover:not([data-active]) {
+  background: var(--workbench-panel);
+  color: var(--mantine-color-gray-0);
+}
+
+.workbench-tab[data-active] {
+  color: #142537;
+}
+
+.workbench-tab [data-position="left"] {
+  margin-inline-end: 0;
+}
+
+.workbench-tab:focus-visible {
+  outline: 2px solid var(--mantine-color-sky-3);
+  outline-offset: -2px;
+}
+
+.mapset-trigger {
+  flex: 0 0 auto;
+  margin-inline-start: 5px;
+}
+
+.workbench-tabs::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 50%;
+  background: var(--mantine-color-sky-2);
+  border-radius: 4px;
+  pointer-events: none;
+  transition: transform 190ms ease-out;
+}
+
+.workbench-tabs[data-tab="detective"]::after {
+  transform: translateX(100%);
+}
+
+.workbench-panel,
+.workbench-check {
+  --paper-border-color: var(--workbench-line);
+  background: var(--workbench-panel);
+}
+
+.workbench-panel thead {
+  background: var(--workbench-inset);
+}
+
+.workbench-section-title {
+  color: #d6e6f8;
+}
+
+.delay-warning {
+  padding: 5px 8px;
+  border-inline-start: 2px solid var(--mantine-color-orange-5);
+  border-radius: 3px;
+  background: var(--workbench-inset);
+}
+
+.finding-row[data-kind="no-note"] td:first-child,
+.finding-row[data-kind="file"] td:first-child {
+  box-shadow: inset 2px 0 #b38a54;
+}
+
+.workbench-modal {
+  outline: 1px solid #465971;
+}
+
+.mapset-choice {
+  position: relative;
+  isolation: isolate;
+  background: #1a2534;
+  border: 1px solid #36475b;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.mapset-choice[data-current] {
+  border-color: #79aee4;
+}
+
+.mapset-choice .cover-art img {
+  object-position: center 43%;
+}
+
+.mapset-choice-button,
+.mapset-choice-button[data-active] {
+  color: #edf4fd;
+  background: transparent;
+  min-height: 58px;
+}
+
+.mapset-choice-button:hover,
+.mapset-choice-button[data-active]:hover {
+  background: rgb(86 132 183 / 22%);
+}
+
+.mapset-choice-button .mantine-NavLink-description {
+  color: #c4d1e0;
+}
+
+.panel-enter {
+  animation: panel-enter 160ms ease-out both;
+}
+
+.refresh-spinning {
+  animation: refresh-spin 750ms linear infinite;
+}
+
+@keyframes panel-enter {
+  from { opacity: 0.72; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes refresh-spin {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-tabs::after { transition: none; }
+  .panel-enter, .refresh-spinning { animation: none; }
+}
