@@ -1,3 +1,5 @@
+![Two figures in front of city lights](docs/readme-banner.gif)
+
 # Hitsound Utilities
 
 A desktop tool for hitsounding osu! mapsets. It runs on Windows, Linux and macOS (Apple
@@ -6,11 +8,14 @@ silicon and Intel).
 Use **Copy Hitsound** to copy hitsounds between difficulties of the same mode. Use
 **Detection** to review hitsound placement and possible sample delays in the same mapset.
 
-It builds on two tools by dudehacker, [Magic-Copy](https://github.com/dudehacker/Magic-Copy)
-and [Hitsound-Detective](https://github.com/dudehacker/Hitsound-Detective), and on the
-Hitsound Copier in [Mapping Tools](https://github.com/OliBomby/Mapping_Tools). This is a
-new codebase, not a port: no code was copied from those projects. The layout borrows the
-look of [Mapset Verifier](https://github.com/Naxesss/MapsetVerifier).
+Magic-Copy and Hitsound-Detective by dudehacker and the Hitsound Copier in Mapping Tools
+inspired this project. The layout takes cues from Naxess's Mapset Verifier.
+The codebase was written independently.
+
+[![Magic-Copy](https://img.shields.io/badge/Magic--Copy-35485e?style=for-the-badge)](https://github.com/dudehacker/Magic-Copy)
+[![Hitsound-Detective](https://img.shields.io/badge/Hitsound--Detective-35485e?style=for-the-badge)](https://github.com/dudehacker/Hitsound-Detective)
+[![Mapping Tools](https://img.shields.io/badge/Mapping_Tools-35485e?style=for-the-badge)](https://github.com/OliBomby/Mapping_Tools)
+[![Mapset Verifier](https://img.shields.io/badge/Mapset_Verifier-35485e?style=for-the-badge)](https://github.com/Naxesss/MapsetVerifier)
 
 ## Using it
 
