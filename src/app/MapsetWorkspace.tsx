@@ -1,26 +1,36 @@
 import { Alert, Button, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
 import { IconDeviceFloppy, IconFolders, IconScan } from "@tabler/icons-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { modeOf } from "../core/beatmap";
 import { type Difficulty, loadDifficulties } from "../core/mapset";
-import { readMapset, writeDifficulties } from "./backend";
+import { type DifficultyWrite, readMapset, writeDifficulties } from "./backend";
 import { type CopySelection, Copier } from "./Copier";
 import { Detective } from "./Detective";
+import { MapsetModeIcons } from "./DifficultyLabel";
 import { coverFile, MapsetCover } from "./MapsetCover";
 
-export function MapsetWorkspace({ dir, revision, tab, setTab, toolbar, externalBusy, onChooseMapset, onLoadingChange, onWritingChange, onWritten }: {
+export function MapsetWorkspace({
+  dir, revision, tab, setTab, toolbar, externalBusy, pickerOpen, mapsetNotice, outsideSongs,
+  onChooseMapset, onOpenEditor, onLoadingChange, onWritingChange, onWritten,
+}: {
   dir: string;
   revision: number;
   tab: string | null;
   setTab: (value: string | null) => void;
   toolbar: ReactNode;
   externalBusy: boolean;
+  pickerOpen: boolean;
+  mapsetNotice: "new" | "changed" | null;
+  outsideSongs: boolean;
   onChooseMapset: () => void;
+  onOpenEditor: () => void;
   onLoadingChange: (loading: boolean) => void;
-  onWritingChange: (writing: boolean) => void;
+  onWritingChange: (status: "writing" | "finished" | "failed") => void;
   onWritten: () => Promise<void>;
 }) {
   const [data, setData] = useState<{ diffs: Difficulty[]; files: string[] } | null>(null);
   const [selection, setSelection] = useState<{ value: CopySelection; revision: number }>();
+  const [bouncingTab, setBouncingTab] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,22 +66,29 @@ export function MapsetWorkspace({ dir, revision, tab, setTab, toolbar, externalB
     };
   }, [reload, revision, onLoadingChange]);
 
-  function reviewCopy(value: CopySelection) {
-    setSelection((previous) => ({ value, revision: (previous?.revision ?? 0) + 1 }));
-    setTab("copier");
+  function switchTab(value: string | null) {
+    if (tab !== value) setBouncingTab(value);
+    setTab(value);
   }
 
-  async function applyCopy(files: { name: string; text: string }[]) {
+  function reviewCopy(value: CopySelection) {
+    setSelection((previous) => ({ value, revision: (previous?.revision ?? 0) + 1 }));
+    switchTab("copier");
+  }
+
+  async function applyCopy(files: DifficultyWrite[]) {
     setWriting(true);
-    onWritingChange(true);
+    onWritingChange("writing");
+    let status: "finished" | "failed" = "failed";
     try {
       const backup = await writeDifficulties(dir, files);
       await reload();
       await onWritten();
+      status = "finished";
       return backup;
     } finally {
       setWriting(false);
-      onWritingChange(false);
+      onWritingChange(status);
     }
   }
 
@@ -83,13 +100,23 @@ export function MapsetWorkspace({ dir, revision, tab, setTab, toolbar, externalB
 
   const meta = data.diffs[0]!.map.metadata;
   const image = data.diffs.map(({ map }) => coverFile(map, data.files)).find(Boolean);
+  const modes = [...new Set(data.diffs.map(({ map }) => modeOf(map)))];
   const busy = externalBusy || loading || writing;
+  const eventNotice = mapsetNotice === "new" ? "New mapset in Songs"
+    : mapsetNotice === "changed" ? "Detected mapset changed" : null;
+  const notice = [
+    eventNotice,
+    outsideSongs ? "Inspecting outside the configured Songs folder" : null,
+  ].filter(Boolean).join(". ");
   return (
     <Stack gap={0}>
       <section className="workbench-cover" aria-label="Mapset">
-        <MapsetCover dir={dir} name={image} revision={revision} />
+        <MapsetCover dir={dir} name={image} revision={revision} pickerOpen={pickerOpen} />
         <div className="cover-copy">
-          <Title order={2} lineClamp={2}>{meta.get("TitleUnicode") || meta.get("Title") || "Untitled mapset"}</Title>
+          <Group gap={9} wrap="nowrap">
+            <Title order={2} lineClamp={2}>{meta.get("TitleUnicode") || meta.get("Title") || "Untitled mapset"}</Title>
+            <MapsetModeIcons modes={modes} />
+          </Group>
           <Text size="sm" lineClamp={1}>{meta.get("ArtistUnicode") || meta.get("Artist") || "Unknown artist"}</Text>
           <Group gap="xs" mt={6}>
             {toolbar}
@@ -97,15 +124,28 @@ export function MapsetWorkspace({ dir, revision, tab, setTab, toolbar, externalB
           </Group>
         </div>
       </section>
-      <Tabs value={tab} onChange={setTab} keepMountedMode="display-none" variant="unstyled">
+      <Tabs value={tab} onChange={switchTab} keepMountedMode="display-none" variant="unstyled">
         <Group className="workbench-tab-strip" gap={0} wrap="nowrap">
-          <Tabs.List className="workbench-tabs" aria-label="Hitsound tools" data-tab={tab}>
-            <Tabs.Tab className="workbench-tab" value="copier" leftSection={<IconDeviceFloppy size={15} aria-hidden />}>Copy Hitsound</Tabs.Tab>
-            <Tabs.Tab className="workbench-tab" value="detective" leftSection={<IconScan size={15} aria-hidden />}>Detection</Tabs.Tab>
-          </Tabs.List>
-          <button type="button" className="workbench-tab mapset-trigger" aria-haspopup="dialog" onClick={onChooseMapset}>
-            <IconFolders size={15} aria-hidden /> Mapsets
-          </button>
+          <div className="workbench-nav" data-tab={pickerOpen ? "mapsets" : tab}>
+            <Tabs.List className="workbench-tabs" aria-label="Hitsound tools">
+              <Tabs.Tab className="workbench-tab" value="copier" data-bounce={bouncingTab === "copier" || undefined}
+                leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>Copy Hitsound</Tabs.Tab>
+              <Tabs.Tab className="workbench-tab" value="detective" data-bounce={bouncingTab === "detective" || undefined}
+                leftSection={<IconScan className="workbench-tab-icon" size={15} aria-hidden />}>Detection</Tabs.Tab>
+            </Tabs.List>
+            <button type="button" className="workbench-tab mapset-trigger" aria-haspopup="dialog"
+              aria-expanded={pickerOpen} aria-description={notice || undefined} title={notice || undefined}
+              data-notice={mapsetNotice ?? undefined} onClick={onChooseMapset}>
+              <IconFolders key={mapsetNotice ?? "idle"} className="mapset-trigger-icon" size={15} aria-hidden />
+              Mapsets
+              {(mapsetNotice || outsideSongs) && (
+                <span className="mapset-notice-dots" aria-hidden>
+                  {mapsetNotice && <span className="mapset-notice-dot" />}
+                  {outsideSongs && <span className="mapset-notice-dot mapset-location-dot" />}
+                </span>
+              )}
+            </button>
+          </div>
         </Group>
         <Tabs.Panel value="copier" p="sm" className={tab === "copier" ? "panel-enter" : undefined}>
           <Copier
@@ -114,11 +154,13 @@ export function MapsetWorkspace({ dir, revision, tab, setTab, toolbar, externalB
             preset={selection?.value}
             busy={busy}
             writing={writing}
+            onOpenEditor={onOpenEditor}
             onApply={applyCopy}
           />
         </Tabs.Panel>
         <Tabs.Panel value="detective" p="sm" className={tab === "detective" ? "panel-enter" : undefined}>
-          <Detective dir={dir} active={tab === "detective"} loaded={data} busy={busy} onResolve={reviewCopy} />
+          <Detective dir={dir} active={tab === "detective"} loaded={data} busy={busy}
+            onOpenEditor={onOpenEditor} onResolve={reviewCopy} />
         </Tabs.Panel>
       </Tabs>
     </Stack>

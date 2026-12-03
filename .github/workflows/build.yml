@@ -17,6 +17,7 @@ jobs:
       - run: npm test
 
   bundle:
+    name: Bundle (${{ matrix.platform }})
     needs: test
     permissions:
       contents: write
@@ -24,22 +25,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, args: "" }
-          - { os: ubuntu-22.04, args: "" }
-          - { os: macos-latest, args: "--target aarch64-apple-darwin" }
-          - { os: macos-latest, args: "--target x86_64-apple-darwin" }
+          - { platform: Windows x64, os: windows-latest, args: "--bundles nsis" }
+          - { platform: Linux x64, os: ubuntu-22.04, args: "--bundles appimage" }
+          - { platform: macOS Apple silicon, os: macos-15, args: "--target aarch64-apple-darwin --bundles dmg" }
+          - { platform: macOS Intel, os: macos-15-intel, args: "--target x86_64-apple-darwin --bundles dmg" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ startsWith(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2
       - run: npm ci
       # Builds the installers and attaches them to a draft release for the tag.
       - uses: tauri-apps/tauri-action@v0
@@ -49,4 +48,5 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: Hitsound Utilities ${{ github.ref_name }}
           releaseDraft: true
+          includeUpdaterJson: false
           args: ${{ matrix.args }}

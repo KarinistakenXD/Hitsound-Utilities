@@ -21,11 +21,20 @@ export function loadDifficulties(files: { name: string; text: string }[]): Diffi
     .map((f) => ({ file: f.name, text: f.text, map: parseBeatmap(f.text) }));
 }
 
-// The difficulty that most likely holds the hitsounds: one named like "hs", "hitsounds" or
-// "keysound", else nothing and the user picks.
+// Prefer explicit names. A standalone key count can break a tie between mania references.
 export function guessSource(maps: Beatmap[]): number | undefined {
-  const i = maps.findIndex((m) => /\b(hs|hitsounds?|keysounds?)\b/i.test(versionOf(m)));
-  return i >= 0 ? i : undefined;
+  const candidates = maps.flatMap((map, index) =>
+    /\b(?:hs|(?:hit|key)[ -]*sound(?:s|ed|ing)?)\b/i.test(versionOf(map).replaceAll("_", " ")) ? [index] : []);
+  const first = candidates[0];
+  if (candidates.length < 2 || candidates.some((index) => modeOf(maps[index]!) !== Mode.Mania)) return first;
+
+  const counts = new Map<number, number>();
+  for (const map of maps) {
+    const keys = Number(map.difficulty.get("CircleSize"));
+    if (modeOf(map) === Mode.Mania && keys > 0) counts.set(keys, (counts.get(keys) ?? 0) + 1);
+  }
+  const standout = candidates.filter((index) => counts.get(Number(maps[index]!.difficulty.get("CircleSize"))) === 1);
+  return standout.length === 1 ? standout[0] : first;
 }
 
 export const canReceiveHitsounds = (map: Beatmap) => modeOf(map) !== Mode.Taiko;

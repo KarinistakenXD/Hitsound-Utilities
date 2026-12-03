@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Mode, parseBeatmap } from "../src/core/beatmap";
-import { compareHitsounds, missingSampleFiles } from "../src/core/detective";
+import { compareHitsounds, driftGroups, missingSampleFiles } from "../src/core/detective";
 import { sampleMap } from "./fixtures";
 
 function mania(objects: string[], events: string[] = []) {
@@ -10,6 +10,21 @@ function mania(objects: string[], events: string[] = []) {
 }
 
 describe("compareHitsounds", () => {
+  it("separates a nearby misplaced note from a missing note and storyboard-only sound", () => {
+    const reference = mania([
+      "64,192,1000,1,0,0:0:0:40:Near.wav",
+      "64,192,2000,1,0,0:0:0:40:Missing.wav",
+      "64,192,3000,1,0,0:0:0:40:Background.wav",
+    ]);
+    const target = mania(["64,192,1050,1,0,0:0:0:0:"], ['Sample,3000,0,"Background.wav",40']);
+    const groups = driftGroups(reference, target);
+    expect(groups.find(({ kind }) => kind === "nearby")?.sounds).toMatchObject([
+      { time: 1000, nearbyNoteTime: 1050, name: "near" },
+    ]);
+    expect(groups.find(({ kind }) => kind === "no-note")?.sounds).toMatchObject([{ time: 2000, name: "missing" }]);
+    expect(groups.find(({ kind }) => kind === "background")?.sounds).toMatchObject([{ time: 3000, name: "background" }]);
+  });
+
   it("matches a keysound moved to the storyboard within 2 ms and ignores implicit hitnormals", () => {
     const reference = mania(["64,192,1000,1,0,0:0:0:40:Keys\\Kick.WAV"]);
     const target = mania(
@@ -71,7 +86,7 @@ describe("compareHitsounds", () => {
     expect(compareHitsounds(reference, target)).toEqual({
       referenceOnly: [
         { time: 1000, name: "soft-hitwhistle", volume: 40, hasTargetEdge: true },
-        { time: 1500, name: "soft-hitnormal", volume: 40, hasTargetEdge: false },
+        { time: 1500, name: "soft-hitnormal", volume: 40, hasTargetEdge: false, nearbyNoteTime: 1503 },
       ],
       targetOnly: [
         { time: 1000, name: "soft-hitwhistle", volume: 60 },

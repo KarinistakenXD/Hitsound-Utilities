@@ -2,8 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tauri::Manager;
@@ -13,12 +14,21 @@ struct MapsetFolder {
     name: String,
     path: String,
     saved: u64, // ms since epoch of the newest .osu in the folder
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    headers: Vec<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 struct TextFile {
     name: String,
     text: String,
+}
+
+#[derive(Deserialize)]
+struct DifficultyWrite {
+    name: String,
+    text: String,
+    expected: String,
 }
 
 #[derive(Serialize)]
@@ -29,8 +39,7 @@ struct Mapset {
 
 #[tauri::command]
 fn default_songs_folder() -> Option<String> {
-    // Stable's default install. Other platforms run stable through Wine with no fixed
-    // location, so the user picks the folder once.
+    // Stable's default Windows install. Other platforms pick their Songs folder once.
     let base = std::env::var_os("LOCALAPPDATA")?;
     let songs = Path::new(&base).join("osu!").join("Songs");
     songs.is_dir().then(|| songs.to_string_lossy().into_owned())
@@ -52,41 +61,77 @@ fn resolve_songs_folder(path: String) -> Result<String, String> {
     }
     let parent_path = root.to_string_lossy().into_owned();
     if root.file_name().is_some_and(|name| name.eq_ignore_ascii_case("Songs"))
-        || !recent_mapsets(parent_path.clone(), 1)?.is_empty()
+        || !scan_mapsets(&parent_path, Some(1), false)?.is_empty()
     {
         return Ok(parent_path);
     }
     Err("No Songs folder or mapset subfolders found. Choose the osu!stable installation or its Songs folder.".into())
 }
 
-/// Song folders ordered by their newest .osu, most recent first. Saving in the editor
-/// rewrites the .osu, so the first entry is normally the mapset being worked on.
+/// Song folders ordered by their newest .osu, most recent first.
 #[tauri::command]
-fn recent_mapsets(songs: String, limit: usize) -> Result<Vec<MapsetFolder>, String> {
+async fn recent_mapsets(
+    songs: String,
+    limit: Option<usize>,
+    include_headers: Option<bool>,
+) -> Result<Vec<MapsetFolder>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_mapsets(&songs, limit, include_headers.unwrap_or(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn scan_mapsets(songs: &str, limit: Option<usize>, include_headers: bool) -> Result<Vec<MapsetFolder>, String> {
     let mut folders = Vec::new();
-    for entry in fs::read_dir(&songs).map_err(|e| e.to_string())?.flatten() {
+    for entry in fs::read_dir(songs).map_err(|e| e.to_string())?.flatten() {
         let path = entry.path();
         if !path.is_dir() {
             continue;
         }
         let Ok(files) = fs::read_dir(&path) else { continue };
-        let saved = files
-            .flatten()
-            .filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("osu")))
-            .filter_map(|f| f.metadata().ok()?.modified().ok())
-            .filter_map(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
-            .max();
+        let mut saved = None;
+        let mut headers = Vec::new();
+        for file in files.flatten() {
+            let path = file.path();
+            if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("osu")) {
+                continue;
+            }
+            let Ok(metadata) = file.metadata() else { continue };
+            if !metadata.is_file() {
+                continue;
+            }
+            let Ok(modified) = metadata.modified() else { continue };
+            let Ok(age) = modified.duration_since(UNIX_EPOCH) else { continue };
+            saved = saved.max(Some(age.as_millis() as u64));
+            if include_headers {
+                // The picker needs metadata and rulesets. Skip loading the chart body.
+                if let Ok(file) = fs::File::open(path) {
+                    let mut bytes = Vec::new();
+                    if file.take(8192).read_to_end(&mut bytes).is_ok() {
+                        let header = String::from_utf8_lossy(&bytes)
+                            .lines()
+                            .take_while(|line| !matches!(line.trim(), "[Events]" | "[TimingPoints]" | "[HitObjects]"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        headers.push(header);
+                    }
+                }
+            }
+        }
         if let Some(saved) = saved {
             folders.push(MapsetFolder {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 path: path.to_string_lossy().into_owned(),
                 saved,
+                headers,
             });
         }
     }
     folders.sort_by(|a, b| b.saved.cmp(&a.saved));
-    folders.truncate(limit);
+    if let Some(limit) = limit {
+        folders.truncate(limit);
+    }
     Ok(folders)
 }
 
@@ -200,31 +245,82 @@ fn reveal_mapset_file(dir: String, name: Option<String>) -> Result<(), String> {
 fn write_difficulties(
     app: tauri::AppHandle,
     dir: String,
-    files: Vec<TextFile>,
+    files: Vec<DifficultyWrite>,
     stamp: String,
 ) -> Result<String, String> {
     let dir = PathBuf::from(dir);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err("The mapset folder is unavailable.".into());
+    }
+    if stamp.is_empty() || !stamp.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return Err("Invalid backup timestamp.".into());
+    }
+    let mut targets = HashSet::new();
+    for file in &files {
+        if !is_root_filename(&file.name)
+            || !Path::new(&file.name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("osu"))
+        {
+            return Err("Copy targets must be .osu files in the mapset folder.".into());
+        }
+        let target = dir.join(&file.name);
+        check_original(&target, file)?;
+        let canonical = fs::canonicalize(&target).map_err(|error| error.to_string())?;
+        if !targets.insert(canonical) {
+            return Err(format!("Duplicate copy target: {}", file.name));
+        }
+    }
+
     let mapset = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let backup = app
+    let backup_root = app
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
         .join("backups")
-        .join(mapset)
-        .join(stamp);
-    fs::create_dir_all(&backup).map_err(|e| e.to_string())?;
+        .join(mapset);
+    fs::create_dir_all(&backup_root).map_err(|e| e.to_string())?;
+    let backup = backup_root.join(&stamp);
+    fs::create_dir(&backup).map_err(|e| e.to_string())?;
 
     for file in &files {
-        let name = Path::new(&file.name).file_name().ok_or("bad file name")?;
-        fs::copy(dir.join(name), backup.join(name)).map_err(|e| format!("backup {}: {e}", file.name))?;
+        fs::write(backup.join(&file.name), file.expected.as_bytes())
+            .map_err(|e| format!("backup {}: {e}", file.name))?;
     }
-    for file in &files {
+    for (applied, file) in files.iter().enumerate() {
         let target = dir.join(&file.name);
-        let temp = dir.join(format!("{}.tmp", file.name));
-        fs::write(&temp, &file.text).map_err(|e| format!("{}: {e}", file.name))?;
-        fs::rename(&temp, &target).map_err(|e| format!("{}: {e}", file.name))?;
+        if let Err(error) = replace_difficulty(&target, file, &stamp) {
+            return Err(format!("{error} Updated {applied} of {} difficulties. Backups: {}", files.len(), backup.display()));
+        }
     }
     Ok(backup.to_string_lossy().into_owned())
+}
+
+fn check_original(target: &Path, file: &DifficultyWrite) -> Result<(), String> {
+    if !fs::symlink_metadata(target).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(format!("{} is no longer a regular .osu file.", file.name));
+    }
+    let current = fs::read(target).map_err(|error| format!("{}: {error}", file.name))?;
+    if current.as_slice() != file.expected.as_bytes() {
+        return Err(format!("{} changed after the preview. Reload the mapset and review the copy again.", file.name));
+    }
+    Ok(())
+}
+
+fn replace_difficulty(target: &Path, file: &DifficultyWrite, stamp: &str) -> Result<(), String> {
+    let temp = target.with_file_name(format!(".hitsound-{stamp}.tmp"));
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|error| format!("{}: {error}", file.name))?;
+    let saved = output.write_all(file.text.as_bytes()).map_err(|error| format!("{}: {error}", file.name));
+    drop(output);
+    let result = saved
+        .and_then(|()| check_original(target, file))
+        .and_then(|()| fs::rename(&temp, target).map_err(|error| format!("{}: {error}", file.name)));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 fn main() {

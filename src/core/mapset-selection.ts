@@ -1,4 +1,4 @@
-export const MAPSET_REFRESH_MS = 30000;
+export const MAPSET_REFRESH_MS = 15000;
 
 export interface MapsetSelection {
   path: string;
@@ -6,15 +6,27 @@ export interface MapsetSelection {
   revision: number;
 }
 
-export type RefreshReason = "initial" | "auto" | "manual" | "written";
+export type RefreshReason = "scan" | "manual" | "written";
+
+export function pathKey(path: string) {
+  const normalized = path.replaceAll("\\", "/").replace(/\/+$/, "");
+  return /^[a-z]:(?:\/|$)|^\/\//i.test(normalized) ? normalized.toLowerCase() : normalized;
+}
+
+export function isMapsetInSongs(path: string, songs: string | null) {
+  if (!songs) return false;
+  const folder = pathKey(path);
+  const library = pathKey(songs);
+  return folder === library || folder.startsWith(`${library}/`);
+}
 
 export function selectRecentMapset(
   current: MapsetSelection | null,
   recent: { path: string; saved: number }[],
   reason: RefreshReason,
 ): MapsetSelection | null {
-  const match = !current || reason === "auto" ? recent[0] : recent.find(({ path }) => path === current.path);
-  if (!current || (match && match.path !== current.path)) {
+  const match = current ? recent.find(({ path }) => path === current.path) : recent[0];
+  if (!current) {
     return match ? { path: match.path, saved: match.saved, revision: 0 } : null;
   }
   const saved = match?.saved ?? current.saved;
