@@ -1,0 +1,37 @@
+.detection-report {
+  min-width: 0;
+  padding: 8px;
+}
+
+.detection-table {
+  table-layout: fixed;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.detection-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.detection-table td:first-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.detection-snap {
+  display: grid;
+  gap: 3px;
+}
+
+.detection-disclosure .mantine-Accordion-control {
+  min-height: 32px;
+  padding-block: 0;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.detection-disclosure .mantine-Accordion-label {
+  padding-block: 6px;
+}
+
+.detection-disclosure .mantine-Accordion-content {
+  padding: 0 6px 6px;
+}

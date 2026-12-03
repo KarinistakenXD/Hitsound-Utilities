@@ -10,6 +10,8 @@ export interface MapsetFolder {
   path: string;
   saved: number;
   headers?: string[];
+  images?: string[];
+  osuNames?: string[];
 }
 
 export interface MapsetFiles {
@@ -22,6 +24,8 @@ export interface DifficultyWrite {
   text: string;
   expected: string;
 }
+
+export type OnlineMapsetStatus = "ranked" | "approved" | "qualified" | "pending" | "wip" | "loved" | "graveyard";
 
 export const inTauri = "__TAURI_INTERNALS__" in window;
 
@@ -38,8 +42,40 @@ export const resolveSongsFolder = (path: string) => call<string>("resolve_songs_
 
 export const recentMapsets = (songs: string, includeHeaders = false) =>
   call<MapsetFolder[]>("recent_mapsets", { songs, includeHeaders });
+export const mapsetHeaders = (songs: string, names: string[]) =>
+  call<MapsetFolder[]>("mapset_headers", { songs, names });
+export const onlineMapsetStatus = (setId?: number, beatmapId?: number) =>
+  call<OnlineMapsetStatus | null>("online_mapset_status", { setId, beatmapId });
+export const activeEditorFile = (songs: string) => invoke<string | null>("active_editor_file", { songs });
 
 export const readMapset = (dir: string) => call<MapsetFiles>("read_mapset", { dir });
+
+export interface ReleaseCheck {
+  installed: string;
+  latest: string | null;
+  updateAvailable: boolean;
+}
+
+const projectLinks = {
+  repository: "https://github.com/KarinistakenXD/Hitsound-Utilities",
+  releases: "https://github.com/KarinistakenXD/Hitsound-Utilities/releases",
+  osu_profile: "https://osu.ppy.sh/users/28330584",
+  magic_copy: "https://github.com/dudehacker/Magic-Copy",
+  hitsound_detective: "https://github.com/dudehacker/Hitsound-Detective",
+  mapping_tools: "https://github.com/OliBomby/Mapping_Tools",
+  mapset_verifier: "https://github.com/Naxesss/MapsetVerifier",
+} as const;
+
+export type ProjectLink = keyof typeof projectLinks;
+
+export const latestRelease = () => call<ReleaseCheck>("latest_release");
+
+export async function openProjectLink(link: ProjectLink) {
+  if (inTauri) return invoke<void>("open_project_link", { link });
+  window.open(projectLinks[link], "_blank", "noopener,noreferrer");
+}
+
+export const openMapperProfile = (username: string) => invoke<void>("open_mapper_profile", { username });
 
 export async function readMapsetMedia(dir: string, name: string): Promise<ArrayBuffer> {
   if (inTauri) return invoke<ArrayBuffer>("read_mapset_media", { dir, name });

@@ -20,6 +20,13 @@ export function isMapsetInSongs(path: string, songs: string | null) {
   return folder === library || folder.startsWith(`${library}/`);
 }
 
+export function findEditorMapset<T extends { osuNames?: string[] }>(mapsets: T[], file: string | null): T | null {
+  if (!file) return null;
+  const filename = file.toLowerCase();
+  const matches = mapsets.filter(({ osuNames }) => osuNames?.some((name) => name.toLowerCase() === filename));
+  return matches.length === 1 ? matches[0] ?? null : null;
+}
+
 export function selectRecentMapset(
   current: MapsetSelection | null,
   recent: { path: string; saved: number }[],

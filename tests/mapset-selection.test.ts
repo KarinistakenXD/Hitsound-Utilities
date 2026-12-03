@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { isMapsetInSongs, selectRecentMapset } from "../src/core/mapset-selection";
+import { findEditorMapset, isMapsetInSongs, selectRecentMapset } from "../src/core/mapset-selection";
+
+describe("findEditorMapset", () => {
+  const file = "Artist - Song (Mapper) [Piano].osu";
+  const current = { path: "current", osuNames: [file.toUpperCase()] };
+  const latest = { path: "latest", osuNames: ["Artist - Song (Mapper) [Hard].osu"] };
+
+  it("finds the exact editor filename regardless of save order or Windows filename case", () => {
+    expect(findEditorMapset([latest, current], file)).toBe(current);
+  });
+
+  it("returns no match for an absent, unknown or ambiguous filename", () => {
+    expect(findEditorMapset([latest, current], null)).toBeNull();
+    expect(findEditorMapset([latest], file)).toBeNull();
+    expect(findEditorMapset([latest, current, { ...current, path: "copy" }], file)).toBeNull();
+  });
+});
 
 const recent = [
   { path: "newest", saved: 9 },

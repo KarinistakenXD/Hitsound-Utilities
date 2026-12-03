@@ -1,38 +1,45 @@
-import { ActionIcon, Alert, AppShell, Button, Center, Group, Modal, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, AppShell, Button, Center, Group, Loader, Modal, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
-import { IconFolderOpen, IconMaximize, IconReload, IconSettings } from "@tabler/icons-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
+import { IconFolderOpen, IconReload } from "@tabler/icons-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
+import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
   defaultSongsFolder, inTauri, type MapsetFolder, pickFolder, readMapset, recentMapsets,
   resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
+import { useMapsetFeed } from "./mapset-feed";
 import { MapsetList } from "./MapsetList";
 import { MapsetSwitchNotice } from "./MapsetSwitchNotice";
 import { MapsetWorkspace } from "./MapsetWorkspace";
-import { useTosuMapset } from "./tosu";
+import { useStableEditor } from "./stable-editor";
+import { streamCompanionFeed } from "./stream-companion";
+import { AboutLinks, TitleBar } from "./TitleBar";
+import { tosuFeed } from "./tosu";
 import "./workbench.css";
 
 const SONGS_KEY = "songsFolder";
 const AUTO_KEY = "autoDetectMapset";
 const EDITOR_NOTICE_MS = 2_000;
 const RELOAD_NOTICE_MS = 800;
-const PICKER_TRANSITION = {
+const DIALOG_TRANSITION = {
   in: { opacity: 1, transform: "translateY(0) scale(1)" },
-  out: { opacity: 0, transform: "translateY(-23px) scale(.985)" },
-  common: { transformOrigin: "center top" },
+  out: { opacity: 0, transform: "translateY(8px) scale(.985)" },
+  common: { transformOrigin: "center center" },
   transitionProperty: "transform, opacity",
 } as const;
 
 export function App() {
   const reducedMotion = useReducedMotion();
   const [songs, setSongs] = useState<string | null>(null);
+  const [starting, setStarting] = useState(true);
   const [recent, setRecent] = useState<MapsetFolder[]>([]);
   const [latestSaved, setLatestSaved] = useState<MapsetFolder | null>(null);
   const [selected, setSelected] = useState<MapsetSelection | null>(null);
+  const [history, setHistory] = useState<MapsetHistory>({ paths: [], index: -1 });
   const [tab, setTab] = useState<string | null>("copier");
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "false");
-  const [modal, setModal] = useState<"mapsets" | "settings" | null>(null);
+  const [modal, setModal] = useState<"mapsets" | "settings" | "about" | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
@@ -52,12 +59,22 @@ export function App() {
   const lastSelection = useRef<MapsetSelection | null>(null);
   const lastCurrentPath = useRef<string | null>(null);
   const internalSaves = useRef(new Map<string, { saved: number; previous: number }>());
-  const liveFolder = useTosuMapset(songs);
-  const liveMapset = recent.find(({ name }) => name === liveFolder) ?? null;
+  const editorFile = useStableEditor(songs);
+  const editorMapset = useMemo(() => findEditorMapset(recent, editorFile), [recent, editorFile]);
+  const streamCompanionFolder = useMapsetFeed(navigator.userAgent.includes("Windows") ? songs : null, streamCompanionFeed);
+  const tosuFolder = useMapsetFeed(songs, tosuFeed);
+  const companionMapset = streamCompanionFolder
+    ? recent.find(({ name }) => name.toLowerCase() === streamCompanionFolder.toLowerCase())
+    : undefined;
+  const tosuMapset = recent.find(({ name }) => name === tosuFolder);
+  const liveMapset = editorMapset ?? companionMapset ?? tosuMapset ?? null;
   const currentMapset = liveMapset ?? latestSaved;
   const currentPath = currentMapset?.path ?? null;
+  const missingLiveMapset = (editorMapset ? null : editorFile)
+    ?? (companionMapset ? null : streamCompanionFolder)
+    ?? (tosuMapset ? null : tosuFolder);
 
-  const configureSongs = useCallback(async (path: string | null) => {
+  const configureSongs = useCallback(async (path: string | null, restoring = false) => {
     if (!path) {
       setModal("settings");
       return;
@@ -67,8 +84,17 @@ export function App() {
     setChecking(true);
     setSettingsError(null);
     try {
-      const valid = await resolveSongsFolder(path);
-      const list = await recentMapsets(valid);
+      const valid = await resolveSongsFolder(path).catch(async (error: unknown) => {
+        if (!restoring) throw error;
+        // A saved Songs drive may still be waking up when the window opens.
+        await new Promise((resolve) => window.setTimeout(resolve, 800));
+        return resolveSongsFolder(path);
+      });
+      let initialError: string | null = null;
+      const list = await recentMapsets(valid).catch((error: unknown) => {
+        initialError = `Could not scan Songs. Retrying in the background. ${String(error)}`;
+        return configured.current === valid ? observed.current : [];
+      });
       configured.current = valid;
       observed.current = list;
       lastCurrentPath.current = list[0]?.path ?? null;
@@ -77,7 +103,7 @@ export function App() {
       setSongs(valid);
       setRecent(list);
       setLatestSaved(list[0] ?? null);
-      setScanError(null);
+      setScanError(initialError);
       setSelected(selectRecentMapset(null, list, "scan"));
       setManualSelection(false);
       setMapsetNotice(null);
@@ -92,12 +118,18 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const saved = localStorage.getItem(SONGS_KEY);
-    if (saved) {
-      void configureSongs(saved);
-    } else {
-      void defaultSongsFolder().then(configureSongs).catch(() => setModal("settings"));
+    async function start() {
+      try {
+        const saved = localStorage.getItem(SONGS_KEY);
+        await configureSongs(saved ?? await defaultSongsFolder(), Boolean(saved));
+      } catch (error) {
+        setSettingsError(String(error));
+        setModal("settings");
+      } finally {
+        setStarting(false);
+      }
     }
+    void start();
   }, [configureSongs]);
 
   const refresh = useCallback(async (reason: RefreshReason, writtenPath?: string) => {
@@ -152,8 +184,8 @@ export function App() {
   }, [songs, refresh]);
 
   useEffect(() => {
-    if (liveFolder && !liveMapset) void refresh("scan");
-  }, [liveFolder, liveMapset, refresh]);
+    if (missingLiveMapset) void refresh("scan");
+  }, [missingLiveMapset, refresh]);
 
   useEffect(() => {
     const previous = lastCurrentPath.current;
@@ -192,10 +224,23 @@ export function App() {
     setModal(null);
   }, []);
 
+  const visitedPath = selected?.path;
+  useEffect(() => {
+    if (visitedPath) setHistory((previous) => recordMapsetVisit(previous, visitedPath));
+  }, [visitedPath]);
+
   function selectMapset(path: string) {
     if (writeBusy.current) return;
     openMapset(path, recent.find((mapset) => mapset.path === path)?.saved ?? null);
     setManualSelection(path !== currentMapset?.path);
+  }
+
+  function navigateMapsetHistory(offset: -1 | 1) {
+    const index = history.index + offset;
+    const path = history.paths[index];
+    if (!path || writeBusy.current) return;
+    setHistory({ ...history, index });
+    selectMapset(path);
   }
 
   const pending = currentMapset && selected && currentMapset.path !== selected.path ? currentMapset : null;
@@ -263,7 +308,12 @@ export function App() {
 
   const spinning = checking || checkingMap || applying;
   const activity = applying ? "Copying hitsounds…" : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
-  const motion = { transition: "pop", duration: reducedMotion ? 0 : 160 } as const;
+  const motion = {
+    transition: DIALOG_TRANSITION,
+    duration: reducedMotion ? 0 : 225,
+    exitDuration: reducedMotion ? 0 : 150,
+    timingFunction: "var(--workbench-ease-out)",
+  } as const;
   const mapsetToolbar = (
     <Group gap={0} wrap="nowrap" className="mapset-toolbar" role="group" aria-label="Mapset actions">
       <Tooltip label="Reload mapset">
@@ -282,33 +332,24 @@ export function App() {
   return (
     <AppShell className="workbench-shell" header={{ height: 40 }} padding={0}>
       <AppShell.Header className="workbench-header" px="sm">
-        <Group h="100%" justify="space-between" wrap="nowrap">
-          <Title order={4} size="sm" fw={650}>Hitsound Utilities</Title>
-          {!modal && (activity ? (
+        <TitleBar activity={!modal && (activity ? (
             <div className="activity-island activity-status" role="status">
               <IconReload className="refresh-spinning" size={13} aria-hidden />
-              {activity}
+              <span className="activity-label">{activity}</span>
             </div>
           ) : pending && (!auto || manualSelection) && (
             <MapsetSwitchNotice live={Boolean(liveMapset)} name={pending.name} onGo={goToCurrent} />
           ))}
-          <Group gap={6} wrap="nowrap">
-            {!selected && mapsetToolbar}
-            {inTauri && (
-              <Tooltip label="Toggle fullscreen">
-                <ActionIcon variant="subtle" className="toolbar-button" aria-label="Toggle fullscreen" onClick={changeFullscreen}>
-                  <IconMaximize size={16} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-            <Tooltip label="Settings">
-              <ActionIcon variant="subtle" className="toolbar-button" aria-label="Settings" onClick={() => setModal("settings")}>
-                <IconSettings size={16} />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
-        </Group>
+          tools={!selected && mapsetToolbar}
+          canBack={history.index > 0} canForward={history.index + 1 < history.paths.length} writing={applying}
+          onBack={() => navigateMapsetHistory(-1)} onForward={() => navigateMapsetHistory(1)}
+          onAbout={() => setModal("about")} onSettings={() => setModal("settings")} onError={setWindowError} />
       </AppShell.Header>
+
+      <Modal opened={modal === "about"} centered onClose={() => setModal(null)} title="About Hitsound Utilities"
+        classNames={{ content: "workbench-modal" }} transitionProps={motion}>
+        <AboutLinks />
+      </Modal>
 
       <Modal opened={modal === "settings"} centered onClose={() => setModal(null)} title="Settings"
         classNames={{ content: "workbench-modal" }} transitionProps={motion}>
@@ -316,33 +357,38 @@ export function App() {
           <Alert title="osu!stable Songs folder">Direct osu!lazer support is planned for investigation.</Alert>
           <div>
             <Text fw={600} size="sm">osu!stable Songs folder</Text>
-            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{songs ?? "No Songs folder configured."}</Text>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{songs ?? localStorage.getItem(SONGS_KEY) ?? "No Songs folder configured."}</Text>
           </div>
           {settingsError && <Text size="sm" c="red.3" role="alert">{settingsError}</Text>}
           <Button size="xs" w="fit-content" variant="default" leftSection={<IconFolderOpen size={16} />}
             disabled={checking || applying} onClick={chooseSongs}>Browse for osu!stable</Button>
           <Switch label="Auto-detect mapset" checked={auto} onChange={(event) => changeAuto(event.currentTarget.checked)}
-            description="Follow osu! through tosu, or fall back to the latest saved mapset." />
+            description="Follow the Windows osu!stable editor, StreamCompanion or tosu. Otherwise, follow recent saves." />
+          {inTauri && (
+            <Button variant="default" size="xs" w="fit-content" onClick={changeFullscreen}>Toggle fullscreen</Button>
+          )}
         </Stack>
       </Modal>
 
-      <Modal opened={modal === "mapsets"} centered size={520} onClose={() => setModal(null)} title="Select a mapset"
+      <Modal opened={modal === "mapsets"} keepMounted centered size={520} onClose={() => setModal(null)} title="Select a mapset"
         closeButtonProps={{ "aria-label": "Close mapset picker" }}
         classNames={{ content: "workbench-modal mapset-picker-modal" }}
         overlayProps={{ backgroundOpacity: 0.22 }} transitionProps={{
-          transition: PICKER_TRANSITION, enterDelay: reducedMotion ? 0 : 155, duration: reducedMotion ? 0 : 300,
-          timingFunction: "cubic-bezier(.2, .78, .25, 1)",
+          ...motion, enterDelay: reducedMotion ? 0 : 150, duration: reducedMotion ? 0 : 320,
+          exitDuration: reducedMotion ? 0 : 185,
         }}>
-        <MapsetList songs={songs} mapsets={recent} current={currentMapset} live={Boolean(liveMapset)}
+        <MapsetList open={modal === "mapsets"} songs={songs} mapsets={recent} current={currentMapset} live={Boolean(liveMapset)}
           selected={selected?.path ?? null} error={pickerError} busy={applying}
           onSelect={selectMapset} onOpenFolder={chooseMapset} />
       </Modal>
 
-      <AppShell.Main>
+      <AppShell.Main className="workbench-main" data-picker-open={modal === "mapsets" || undefined}>
         {scanError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="status">{scanError}</Text>}
         {folderError && <Text px="sm" pt="xs" size="xs" c="dimmed" role="status">{folderError}</Text>}
         {windowError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="status">{windowError}</Text>}
-        {selected ? (
+        {starting ? (
+          <Center h="70vh"><Group gap="xs" role="status"><Loader size="sm" /><Text size="sm">Loading Songs…</Text></Group></Center>
+        ) : selected ? (
           <MapsetWorkspace key={selected.path} dir={selected.path} revision={selected.revision} tab={tab} setTab={setTab} toolbar={mapsetToolbar}
             externalBusy={checking} pickerOpen={modal === "mapsets"}
             mapsetNotice={mapsetNotice} outsideSongs={!isMapsetInSongs(selected.path, songs)}
@@ -357,7 +403,9 @@ export function App() {
         ) : (
           <Center h="70vh" p="md">
             <Stack align="center" gap="xs">
-              <Text c="dimmed">{songs ? "No mapsets found in this Songs folder." : "Choose your osu!stable Songs folder to start."}</Text>
+              <Text c="dimmed">{songs
+                ? checking ? "Scanning Songs…" : scanError ? "The mapset list will retry automatically." : "No mapsets found in this Songs folder."
+                : "Choose your osu!stable Songs folder to start."}</Text>
               <Button variant="light" onClick={() => setModal("settings")}>Songs folder settings</Button>
               <Button variant="subtle" size="xs" onClick={openPicker}>Browse for a mapset</Button>
             </Stack>

@@ -1,0 +1,43 @@
+.mapset-picker-modal {
+  display: flex;
+  flex-direction: column;
+  height: 540px;
+}
+
+.mapset-picker-modal .mantine-Modal-body,
+.mapset-picker-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.mapset-picker-layout > :not(.mapset-picker-results),
+.mapset-picker-modal .mantine-Modal-header {
+  flex-shrink: 0;
+}
+
+.mapset-results-label {
+  white-space: nowrap;
+}
+
+.mapset-picker-results {
+  flex: 1;
+  min-height: 64px;
+}
+
+.mapset-choice .mapset-choice-button {
+  min-height: 70px;
+  padding-bottom: 23px;
+}
+
+.mapset-choice .mapper-credit {
+  position: absolute;
+  inset-inline: var(--mantine-spacing-sm);
+  bottom: 7px;
+  pointer-events: none;
+}
+
+.mapset-choice .mapper-credit a {
+  pointer-events: auto;
+}

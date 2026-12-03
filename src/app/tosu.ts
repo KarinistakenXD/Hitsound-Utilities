@@ -1,8 +1,6 @@
-import { useEffect, useState } from "react";
 import { pathKey } from "../core/mapset-selection";
+import type { MapsetFeed } from "./mapset-feed";
 
-const TOSU_URL = "ws://127.0.0.1:24050/websocket/v2";
-const RECONNECT_MS = 10_000;
 const MAP_STATES = new Set([0, 1, 2, 4, 5]); // Menu, editor, play, edit and play selection.
 
 // Undefined means the frame has no new selection. Null means the source left this library.
@@ -22,42 +20,8 @@ export function tosuMapset(message: string, songs: string): string | null | unde
   return name;
 }
 
-export function useTosuMapset(songs: string | null) {
-  const [live, setLive] = useState<{ songs: string; name: string } | null>(null);
-  useEffect(() => {
-    if (!songs) return;
-    const songsPath = songs;
-    let disposed = false;
-    let socket: WebSocket | undefined;
-    let name: string | null = null;
-    let timer = window.setTimeout(connect, 0);
-
-    function connect() {
-      socket = new WebSocket(TOSU_URL);
-      socket.onopen = () => {
-        // Newer tosu versions can omit unrelated gameplay data from the stream.
-        socket?.send('applyFilters:["client","state","folders","directPath"]');
-      };
-      socket.onmessage = ({ data }) => {
-        if (disposed || typeof data !== "string") return;
-        const next = tosuMapset(data, songsPath);
-        if (next === undefined || next === name) return;
-        name = next;
-        setLive(next === null ? null : { songs: songsPath, name: next });
-      };
-      socket.onclose = () => {
-        if (disposed) return;
-        name = null;
-        setLive(null);
-        timer = window.setTimeout(connect, RECONNECT_MS);
-      };
-    }
-
-    return () => {
-      disposed = true;
-      window.clearTimeout(timer);
-      socket?.close();
-    };
-  }, [songs]);
-  return live?.songs === songs ? live.name : null;
-}
+export const tosuFeed: MapsetFeed = {
+  url: "ws://127.0.0.1:24050/websocket/v2",
+  subscribe: 'applyFilters:["client","state","folders","directPath"]',
+  parse: (songs) => (message) => tosuMapset(message, songs),
+};

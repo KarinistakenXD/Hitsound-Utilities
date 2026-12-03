@@ -31,7 +31,7 @@ import { timestamp } from "./format";
 import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
 
 const REASON: Record<DropReason, string> = {
-  "no-note": "no note at this time",
+  "no-note": "no hitobject on this snap",
   "no-free-note": "chord has no free note",
   "skin-sample": "skin sample, can't be storyboarded",
   "missing-file": "sample file not in the folder",
@@ -252,7 +252,7 @@ function ResultSummary({ result }: { result: CopyResult }) {
   const noNote = dropped.length - missing;
   return (
     <Group gap={6}>
-      <Badge variant="default">{placed} on notes</Badge>
+      <Badge variant="default">{placed} on hitobjects</Badge>
       {storyboarded > 0 && <Badge variant="default">{storyboarded} storyboard</Badge>}
       {noNote > 0 && (
         <Badge variant="default" c="dimmed">
