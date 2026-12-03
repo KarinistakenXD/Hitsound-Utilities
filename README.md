@@ -52,12 +52,13 @@ changes in an external audio editor. Detection leaves audio and beatmap referenc
   Hitnormal plus whistle/finish/clap combinations are placed first. Two of them share a
   note when one object can play both. Keysounds (custom files) take the remaining notes,
   left to right. Extra notes play the default hitnormal.
-- **Leftovers (mania):** sounds with no free note go into the storyboard, the usual
-  keysound workflow. You can turn this off. A hitnormal is never storyboarded, since alone
-  it sounds like a phantom tap.
 - **Standard and catch:** slider heads, repeats and tails each get their own additions.
   Sounds at times with no note are listed, not storyboarded.
-- **Taiko:** never a target. Whistle, clap and finish decide the note colour there.
+- **Mania:** sounds with no free note go into the storyboard, the usual keysound workflow.
+  You can turn this off. A hitnormal is never storyboarded, since alone it sounds like a
+  phantom tap.
+- **Taiko:** lol no, making hitsound for taiko is obviously not… Copying additions can
+  change the note colour or size.
 - **Replaced:** the target's own hitsounds and its storyboard samples are replaced by the
   source's. Slider body sounds and ticks are left alone.
 
