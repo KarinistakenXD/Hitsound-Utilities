@@ -115,15 +115,24 @@ export function sampleNames(voice: Voice): { name: string; volume: number }[] {
   return names.map((name) => ({ name, volume: voice.volume }));
 }
 
-// Every sound the map plays, from notes and from the storyboard, as lower-case sample
-// names without extension. Used to compare difficulties.
-export function playedSounds(map: Beatmap): { time: number; name: string; volume: number }[] {
-  const out: { time: number; name: string; volume: number }[] = [];
+// Keep the origin so Detective can distinguish a match on a note from one in the storyboard.
+export function soundOccurrences(map: Beatmap, { includeHitnormals = true } = {}) {
+  const out: { time: number; name: string; volume: number; storyboard: boolean }[] = [];
   for (const edge of edgesOf(map)) {
-    for (const s of sampleNames(voiceOf(map, edge))) out.push({ time: edge.time, ...s });
+    const voice = voiceOf(map, edge);
+    const samples = sampleNames(voice);
+    // For a generated sample voice, the first sample is the hitnormal.
+    if (!includeHitnormals && voice.kind === "sample") samples.shift();
+    for (const s of samples) out.push({ time: edge.time, ...s, storyboard: false });
   }
-  for (const s of storyboardSamples(map)) out.push({ time: s.time, name: s.file, volume: s.volume });
+  for (const s of storyboardSamples(map)) {
+    out.push({ time: s.time, name: s.file, volume: s.volume, storyboard: true });
+  }
   return out
     .map((s) => ({ ...s, name: s.name.toLowerCase().replace(/\.(wav|ogg|mp3)$/, "") }))
     .sort((a, b) => a.time - b.time);
+}
+
+export function playedSounds(map: Beatmap) {
+  return soundOccurrences(map).map(({ time, name, volume }) => ({ time, name, volume }));
 }
