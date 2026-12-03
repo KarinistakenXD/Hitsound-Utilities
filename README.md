@@ -1,5 +1,11 @@
 ![Two figures in front of city lights](docs/readme-banner.gif)
 
+Hitsound Utilities is a community project focused on simplifying osu! hitsounding workflows.
+
+The initial implementation was developed with substantial AI assistance. Development is now focused on maintainer-led improvements, practical mapping feedback, code review and reproducible testing.
+
+Bug reports, technical feedback and contributions are welcome.
+
 # Hitsound Utilities
 
 A desktop tool for hitsounding osu! mapsets. It targets Windows, Linux and macOS (Apple
