@@ -1,5 +1,4 @@
 import { Group, Select, Text, Tooltip } from "@mantine/core";
-import { IconStarFilled } from "@tabler/icons-react";
 import { Mode, modeOf, versionOf } from "../core/beatmap";
 import type { Difficulty } from "../core/mapset";
 import catchIcon from "./assets/modes/catch.png";
@@ -34,33 +33,47 @@ function difficultyName({ map, file }: Difficulty) {
 }
 
 export function DifficultyLabel({ difficulty, strong = false }: { difficulty: Difficulty; strong?: boolean }) {
-  const { stars } = difficulty;
+  return <Text size="sm" fw={strong ? 600 : 400} style={{ overflowWrap: "anywhere" }}>{difficultyName(difficulty)}</Text>;
+}
+
+export const MODE_INFO = [
+  { mode: Mode.Standard, name: "osu!", icon: osuIcon },
+  { mode: Mode.Taiko, name: "taiko", icon: taikoIcon },
+  { mode: Mode.Catch, name: "catch", icon: catchIcon },
+  { mode: Mode.Mania, name: "mania", icon: maniaIcon },
+] as const;
+
+export function RulesetIcon({ mode, color, size = 18 }: { mode: Mode; color?: string; size?: number }) {
+  const info = MODE_INFO[mode];
+  if (!info) return null;
+  const mask = `url("${info.icon}") center / contain no-repeat`;
+  return <span role="img" aria-label={info.name} style={{
+    display: "block", width: size, height: size, marginInline: "auto", flexShrink: 0,
+    backgroundColor: color ?? "currentColor", mask, WebkitMask: mask,
+    transform: mode === Mode.Catch ? "rotate(-90deg)" : undefined,
+  }} />;
+}
+
+export function MapsetModeIcons({ modes }: { modes: readonly Mode[] }) {
   return (
-    <Group gap={6} wrap="nowrap" title={stars === undefined ? undefined : `${stars.toFixed(2)}★ · local estimate`}>
-      <IconStarFilled size={13} style={{ flexShrink: 0, opacity: stars === undefined ? 0.38 : 1 }} aria-hidden />
-      <Text size="sm" fw={strong ? 600 : 400} style={{ overflowWrap: "anywhere" }}>{difficultyName(difficulty)}</Text>
-    </Group>
+    <span className="mapset-mode-icons">
+      {MODE_INFO.filter(({ mode }) => modes.includes(mode)).map(({ mode, name }) => (
+        <span key={mode} title={name}><RulesetIcon mode={mode} size={15} /></span>
+      ))}
+    </span>
   );
 }
 
-const MODE_INFO = [
-  { name: "osu!", icon: osuIcon },
-  { name: "taiko", icon: taikoIcon },
-  { name: "catch", icon: catchIcon },
-  { name: "mania", icon: maniaIcon },
-];
-
 export function ModeIcon({ difficulty }: { difficulty: Difficulty }) {
-  const info = MODE_INFO[modeOf(difficulty.map)];
+  const mode = modeOf(difficulty.map);
+  const info = MODE_INFO[mode];
   if (!info) return null;
-  const mask = `url("${info.icon}") center / contain no-repeat`;
-  const color = starColor(difficulty.stars);
   return (
     <Tooltip label={difficulty.stars === undefined ? info.name : `${info.name} · ${difficulty.stars.toFixed(2)}★`}>
-      <span role="img" aria-label={info.name} style={{
-        display: "block", width: 18, height: 18, marginInline: "auto", flexShrink: 0,
-        backgroundColor: color ?? "var(--mantine-color-dark-1)", mask, WebkitMask: mask,
-      }} />
+      {/* Tooltip needs a ref to the outer element. Keep the icon centered in the cell. */}
+      <span style={{ display: "block" }}>
+        <RulesetIcon mode={mode} color={starColor(difficulty.stars) ?? "var(--mantine-color-dark-1)"} />
+      </span>
     </Tooltip>
   );
 }

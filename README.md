@@ -1,87 +1,55 @@
 ![Two figures in front of city lights](docs/readme-banner.gif)
 
+# Hitsound Utilities
+
 Hitsound Utilities is a community project focused on simplifying osu! hitsounding workflows.
 
 The initial implementation was developed with substantial AI assistance. Development is now focused on maintainer-led improvements, practical mapping feedback, code review and reproducible testing.
 
 Bug reports, technical feedback and contributions are welcome.
 
-# Hitsound Utilities
+## Download
 
-A desktop tool for hitsounding osu! mapsets. It targets Windows, Linux and macOS (Apple
-silicon and Intel).
+[Get the latest release](https://github.com/KarinistakenXD/Hitsound-Utilities/releases/latest) for
+**Windows x64** (`.exe`), **Linux x64** (`.AppImage`), or **macOS** (separate `.dmg` files
+for Apple silicon and Intel). The macOS builds are unsigned.
 
-Use **Copy Hitsound** to copy hitsounds between difficulties of the same mode. Use
-**Detection** to review hitsound placement and possible sample delays in the same mapset.
+## Using it
 
-Magic-Copy and Hitsound-Detective by dudehacker and the Hitsound Copier in Mapping Tools
-inspired this project. The layout takes cues from Naxess's Mapset Verifier.
-The codebase was written independently.
+1. In **Mapsets**, search your Songs folder by title, artist or mapper, or filter by game mode.
+   Set your Songs folder in **Settings**. Use **Browse mapset folder** for an extracted or
+   standalone mapset.
+2. In **Copy Hitsound**, pick a reference and the targets, review the preview, then apply.
+   Targets need the same mode and matching timing. The app backs up the files it replaces.
+   The **Keysound** switch puts leftover mania samples in the storyboard.
+3. In **Detection**, choose a reference to find hitsound differences, missing notes,
+   storyboarded sounds and missing named samples. Use a timestamp to inspect a finding
+   in the osu! editor, or **Resolve this** to open the matching copy preview.
+4. Expand **Sample delay** to find WAV and OGG files with a possible late onset.
+   Click the filename to locate it and confirm the delay by listening.
+
+**Auto-detect mapset** follows osu!stable through [tosu](https://github.com/tosuapp/tosu) when
+both apps use the same Songs folder. The fallback checks recent saves every 15 seconds.
+On macOS, you can start with an extracted mapset. For osu!stable under Wine, look for
+`Songs` inside your Wine prefix.
+
+Mode icons use local, no-mod star estimates from [rosu-pp-js](https://github.com/MaxOhn/rosu-pp-js)
+and osu!'s star colors.
+
+**Taiko:** lol no, making hitsound for taiko is obviously not… Copying additions can
+change the note colour or size.
+
+**osu!lazer support is TBA.**
+
+## Inspiration
+
+Magic-Copy, Hitsound-Detective and Mapping Tools inspired the hitsounding workflow.
+The UI is inspired by Naxess's Mapset Verifier 2.0.
 
 [![Magic-Copy](https://img.shields.io/badge/Magic--Copy-35485e?style=for-the-badge)](https://github.com/dudehacker/Magic-Copy)
 [![Hitsound-Detective](https://img.shields.io/badge/Hitsound--Detective-35485e?style=for-the-badge)](https://github.com/dudehacker/Hitsound-Detective)
 [![Mapping Tools](https://img.shields.io/badge/Mapping_Tools-35485e?style=for-the-badge)](https://github.com/OliBomby/Mapping_Tools)
 [![Mapset Verifier](https://img.shields.io/badge/Mapset_Verifier-35485e?style=for-the-badge)](https://github.com/Naxesss/MapsetVerifier)
-
-## Using it
-
-### First launch
-
-Open Hitsound Utilities. Under **Settings → Browse for osu!stable**, you can select your
-osu!stable installation or its `Songs` folder.
-
-- On **Windows**, the app first looks in `%LOCALAPPDATA%\osu!\Songs`. Browse to your folder
-  if you installed osu! elsewhere.
-- On **macOS**, if you use Wineskin, right-click the `osu!.app` wrapper in Finder and choose
-  **Show Package Contents** to locate its `Songs` folder. Then select that folder in Settings.
-  [osu! macOS installation guide](https://osu.ppy.sh/wiki/en/Client/Installation/macOS)
-- On **Linux**, if you use Wine, find `Songs` inside the osu!stable installation in that Wine
-  prefix and select it in Settings.
-
-To open a single mapset, choose **Mapsets → Browse mapset folder** and select the folder
-containing its `.osu` files and audio.
-
-### Copy and check hitsounds
-
-1. **Auto-detect mapset** follows the most recently saved mapset every 30 seconds. Turn it off
-   in Settings to keep a manual selection. Use the reload icon after an editor save and the
-   folder icon to open the current mapset's directory.
-2. In **Copy Hitsound**, pick the reference difficulty and the targets. The app looks for
-   names like `hs`, `hitsounds` or `keysound` when choosing a reference. Review the preview,
-   then press **Copy hitsounds**. The app shows where it saved the backups.
-3. Open **Detection** to compare difficulties against a reference. **Resolve this** opens
-   the copy preview for the affected difficulty. For a missing note, open that difficulty
-   in osu! and click the timestamp.
-4. Expand **Sample delay** to see WAV and OGG samples with estimated onsets over 5 ms.
-   Click a filename to locate it. Listen to the sample before adjusting it in an audio editor.
-
-Mode icons use local, no-mod star estimates from [rosu-pp-js](https://github.com/MaxOhn/rosu-pp-js)
-and osu!'s star colors.
-
-### TBA
-
-- Investigate direct **osu!lazer** support. Its [file store](https://github.com/ppy/osu/wiki/User-file-storage)
-  names beatmap and audio files by their content hashes and tracks them in a database.
-  We'll investigate a separate lazer picker or integration with the existing picker.
-- **macOS and Linux** song-file detection with osu!stable under Wine or Wineskin still needs
-  testing.
-
-## What a copy does
-
-- Copies the source sampleset, custom index and volume. Adds greenlines where those settings
-  change.
-- **Notes:** at every source time, the sounds go onto the target's notes within ±2 ms.
-  Hitnormal plus whistle/finish/clap combinations are placed first. Two of them share a
-  note when one object can play both. Keysounds (custom files) take the remaining notes,
-  left to right. Extra notes play the default hitnormal.
-- **Standard and catch:** slider heads, repeats and tails each get their own additions.
-  Sounds at times with no note are listed, not storyboarded.
-- **Mania:** sounds with no free note go into the storyboard, the usual keysound workflow.
-  You can turn this off. A hitnormal is never storyboarded, since alone it sounds like a
-  phantom tap.
-- **Taiko:** lol no, making hitsound for taiko is obviously not… Copying additions can
-  change the note colour or size.
-- Replaces the target's hitsounds and storyboard samples with the source's.
 
 ## Run from source
 

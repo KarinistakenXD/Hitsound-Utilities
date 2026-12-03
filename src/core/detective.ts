@@ -1,6 +1,7 @@
 import type { Beatmap } from "./beatmap";
 import { getHitSample } from "./hitobjects";
 import { storyboardSamples } from "./storyboard";
+import { pointAt } from "./timing";
 import { edgesOf, soundOccurrences } from "./voices";
 
 const MATCH_WINDOW_MS = 2;
@@ -74,17 +75,26 @@ export function compareHitsounds(reference: Beatmap, target: Beatmap) {
   }
 
   const targetEdges = edgesOf(target).filter((edge) => Number.isFinite(edge.time)).sort(byTime);
-  function withNoteCounts(sounds: Sound[]) {
+  const beatGrid = target.timingPoints.filter((point) => point.uninherited);
+  function withNoteCounts(sounds: Sound[], checkNearby = false): (Sound & { targetNoteCount: number; nearbyNoteTime?: number })[] {
     let first = 0;
     let end = 0;
     return sounds.sort(byTime).map((sound) => {
       while (first < targetEdges.length && targetEdges[first]!.time < sound.time - MATCH_WINDOW_MS) first++;
       end = Math.max(first, end);
       while (end < targetEdges.length && targetEdges[end]!.time <= sound.time + MATCH_WINDOW_MS) end++;
-      return { ...sound, targetNoteCount: end - first };
+      const targetNoteCount = end - first;
+      if (targetNoteCount || !checkNearby) return { ...sound, targetNoteCount };
+      const previous = targetEdges[first - 1]?.time ?? -Infinity;
+      const next = targetEdges[end]?.time ?? Infinity;
+      const nearest = sound.time - previous <= next - sound.time ? previous : next;
+      const quarterBeat = (pointAt(beatGrid, sound.time)?.beatLength ?? 500) / 4;
+      return Number.isFinite(nearest) && Math.abs(nearest - sound.time) <= quarterBeat
+        ? { ...sound, targetNoteCount, nearbyNoteTime: nearest }
+        : { ...sound, targetNoteCount };
     });
   }
-  const referenceOnly = withNoteCounts(unmatched).map(({ targetNoteCount, ...sound }) => ({
+  const referenceOnly = withNoteCounts(unmatched, true).map(({ targetNoteCount, ...sound }) => ({
     ...sound,
     hasTargetEdge: targetNoteCount > 0,
   }));
@@ -94,13 +104,18 @@ export function compareHitsounds(reference: Beatmap, target: Beatmap) {
 export function driftGroups(
   reference: Beatmap,
   target: Beatmap,
-): { kind: "no-note" | "storyboard" | "mismatch"; label: string; sounds: (Sound & { targetNoteCount?: number })[] }[] {
+): {
+  kind: "no-note" | "nearby" | "background" | "storyboard" | "mismatch";
+  label: string;
+  sounds: (Sound & { targetNoteCount?: number; nearbyNoteTime?: number })[];
+}[] {
   const { referenceOnly, targetOnly, storyboarded } = compareHitsounds(reference, target);
   return [
-    { kind: "no-note", label: "No target note · sound in storyboard", sounds: storyboarded.filter((sound) => !sound.targetNoteCount) },
+    { kind: "background", label: "No note on this snap · sound in storyboard", sounds: storyboarded.filter((sound) => !sound.targetNoteCount) },
     { kind: "storyboard", label: "Target notes present · sound in storyboard", sounds: storyboarded.filter((sound) => sound.targetNoteCount > 0) },
     { kind: "mismatch", label: "Sound missing · target notes present", sounds: referenceOnly.filter((sound) => sound.hasTargetEdge) },
-    { kind: "no-note", label: "Sound missing · no target note", sounds: referenceOnly.filter((sound) => !sound.hasTargetEdge) },
+    { kind: "nearby", label: "Possible misplaced note · check nearby snap", sounds: referenceOnly.filter((sound) => sound.nearbyNoteTime !== undefined) },
+    { kind: "no-note", label: "Sound missing · no note on this snap", sounds: referenceOnly.filter((sound) => !sound.hasTargetEdge && sound.nearbyNoteTime === undefined) },
     { kind: "mismatch", label: "Target-only sounds", sounds: targetOnly },
   ];
 }

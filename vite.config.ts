@@ -1,8 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import {
+  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
+  realpathSync, renameSync, rmSync, statSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import type { DifficultyWrite } from "./src/app/backend";
 
 // Browser stand-in for the Rust commands, only active under `vite dev`. Set
 // HSTOOL_SONGS to a folder of mapsets to work on the UI without building Tauri.
@@ -27,19 +31,22 @@ function devApi(): Plugin {
       }
       throw new Error("No Songs folder or mapset subfolders found. Choose the osu!stable installation or its Songs folder.");
     },
-    recent_mapsets: ({ songs, limit }) =>
+    recent_mapsets: ({ songs, limit, includeHeaders }) =>
       readdirSync(songs)
         .map((name) => join(songs, name))
         .filter((path) => statSync(path).isDirectory())
         .map((path) => {
-          const saved = readdirSync(path)
-            .filter((f) => f.toLowerCase().endsWith(".osu"))
-            .map((f) => statSync(join(path, f)).mtimeMs);
-          return { name: basename(path), path, saved: Math.max(0, ...saved) };
+          const charts = readdirSync(path, { withFileTypes: true })
+            .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".osu"))
+            .map(({ name }) => join(path, name));
+          return {
+            name: basename(path), path, saved: Math.max(0, ...charts.map((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0)),
+            headers: includeHeaders ? charts.map(readHeader).filter((header) => header !== undefined) : undefined,
+          };
         })
         .filter((m) => m.saved > 0)
         .sort((a, b) => b.saved - a.saved)
-        .slice(0, limit),
+        .slice(0, limit ?? undefined),
     read_mapset: ({ dir }) => {
       const files = readdirSync(dir).filter((f) => statSync(join(dir, f)).isFile());
       return {
@@ -61,16 +68,7 @@ function devApi(): Plugin {
       }
       return readFileSync(file);
     },
-    write_difficulties: ({ dir, files, stamp }) => {
-      const backup = join(tmpdir(), "hitsound-utilities-backups", basename(dir), stamp);
-      mkdirSync(backup, { recursive: true });
-      for (const f of files) copyFileSync(join(dir, f.name), join(backup, f.name));
-      for (const f of files) {
-        writeFileSync(join(dir, f.name + ".tmp"), f.text);
-        renameSync(join(dir, f.name + ".tmp"), join(dir, f.name));
-      }
-      return backup;
-    },
+    write_difficulties: ({ dir, files, stamp }) => writePreview(dir, files, stamp),
   };
 
   return {
@@ -95,6 +93,79 @@ function devApi(): Plugin {
       });
     },
   };
+}
+
+function checkOriginal(target: string, file: DifficultyWrite) {
+  if (!lstatSync(target, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`${file.name} is no longer a regular .osu file.`);
+  }
+  if (!readFileSync(target).equals(Buffer.from(file.expected))) {
+    throw new Error(`${file.name} changed after the preview. Reload the mapset and review the copy again.`);
+  }
+}
+
+function replacePreviewDifficulty(target: string, file: DifficultyWrite, stamp: string) {
+  const temp = join(dirname(target), `.hitsound-${stamp}.tmp`);
+  const handle = openSync(temp, "wx");
+  try {
+    try {
+      writeFileSync(handle, file.text);
+    } finally {
+      closeSync(handle);
+    }
+    checkOriginal(target, file);
+    renameSync(temp, target);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function writePreview(dir: string, files: DifficultyWrite[], stamp: string) {
+  if (!isAbsolute(dir) || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error("The mapset folder is unavailable.");
+  }
+  if (!/^[a-z\d-]+$/i.test(stamp)) throw new Error("Invalid backup timestamp.");
+  const targets = new Set<string>();
+  for (const file of files) {
+    if (!/\.osu$/i.test(file.name) || /[/\\:]/.test(file.name)) {
+      throw new Error("Copy targets must be .osu files in the mapset folder.");
+    }
+    const target = join(dir, file.name);
+    checkOriginal(target, file);
+    const canonical = realpathSync(target);
+    if (targets.has(canonical)) throw new Error(`Duplicate copy target: ${file.name}`);
+    targets.add(canonical);
+  }
+
+  const backupRoot = join(tmpdir(), "hitsound-utilities-backups", basename(dir));
+  mkdirSync(backupRoot, { recursive: true });
+  const backup = join(backupRoot, stamp);
+  mkdirSync(backup);
+  for (const file of files) writeFileSync(join(backup, file.name), file.expected);
+
+  for (const [applied, file] of files.entries()) {
+    const target = join(dir, file.name);
+    try {
+      replacePreviewDifficulty(target, file, stamp);
+    } catch (error) {
+      throw new Error(`${String(error)} Updated ${applied} of ${files.length} difficulties. Backups: ${backup}`);
+    }
+  }
+  return backup;
+}
+
+function readHeader(path: string) {
+  let file: number | undefined;
+  try {
+    file = openSync(path, "r");
+    const bytes = Buffer.alloc(8192);
+    return bytes.toString("utf8", 0, readSync(file, bytes)).split(/\r?\n\[(?:Events|TimingPoints|HitObjects)\]\s*/i, 1)[0]!;
+  } catch {
+    return undefined;
+  } finally {
+    if (file !== undefined) closeSync(file);
+  }
 }
 
 export default defineConfig({

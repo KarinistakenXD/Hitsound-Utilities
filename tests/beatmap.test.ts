@@ -2,7 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Mode, modeOf, parseBeatmap, serializeBeatmap, versionOf } from "../src/core/beatmap";
-import { sampleContextAt, velocityAt } from "../src/core/timing";
+import { guessSource } from "../src/core/mapset";
+import { sameBeatGrid, sampleContextAt, velocityAt } from "../src/core/timing";
 import { sampleMap } from "./fixtures";
 
 describe("beatmap", () => {
@@ -30,6 +31,27 @@ describe("beatmap", () => {
     expect(sampleContextAt(map, 1000).volume).toBe(40);
     expect(sampleContextAt(map, 990).volume).toBe(60);
     expect(velocityAt(map.timingPoints, 2000)).toBe(2);
+  });
+});
+
+describe("copy eligibility", () => {
+  it("compares red line offsets, BPM and meter independently of greenlines", () => {
+    const map = (timing: string[]) => parseBeatmap(sampleMap({ mode: Mode.Mania, timing }));
+    const source = map(["0,500,4,2,0,60,1,0", "500,-100,4,2,0,60,0,0"]);
+    expect(sameBeatGrid(source, map(["0,500.0,4,3,1,30,1,1"]))).toBe(true);
+    expect(sameBeatGrid(source, map(["1,500,4,2,0,60,1,0"]))).toBe(false);
+    expect(sameBeatGrid(source, map(["0,400,4,2,0,60,1,0"]))).toBe(false);
+    expect(sameBeatGrid(source, map(["0,500,3,2,0,60,1,0"]))).toBe(false);
+  });
+
+  it("recognizes spaced keywords and breaks named mania ties using the unique key count", () => {
+    const map = (version: string, keys: number) => parseBeatmap(sampleMap({ mode: Mode.Mania, version, keys }));
+    const hard = map("Hard", 4);
+    const hitsounds = map("4K Hit Sound", 4);
+    const keysounds = map("7K_key-sounding", 7);
+    expect(guessSource([hard, hitsounds])).toBe(1);
+    expect(guessSource([hard, hitsounds, keysounds])).toBe(2);
+    expect(guessSource([hard, map("7K Expert", 7)])).toBeUndefined();
   });
 });
 

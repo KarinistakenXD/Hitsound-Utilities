@@ -64,3 +64,12 @@ export function beatLengthAt(points: TimingPoint[], time: number): number {
   const reds = points.filter((p) => p.uninherited);
   return pointAt(reds, time)?.beatLength ?? 500;
 }
+
+export function sameBeatGrid(source: Beatmap, target: Beatmap): boolean {
+  const sourcePoints = source.timingPoints.filter((point) => point.uninherited);
+  const targetPoints = target.timingPoints.filter((point) => point.uninherited);
+  return sourcePoints.length === targetPoints.length && sourcePoints.every((point, i) => {
+    const other = targetPoints[i]!;
+    return point.time === other.time && point.beatLength === other.beatLength && point.meter === other.meter;
+  });
+}

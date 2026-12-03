@@ -25,6 +25,8 @@ import {
   guessSource,
   planCopy,
 } from "../core/mapset";
+import { sameBeatGrid } from "../core/timing";
+import type { DifficultyWrite } from "./backend";
 import { timestamp } from "./format";
 import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
 
@@ -49,12 +51,13 @@ export interface CopySelection {
   target: string;
 }
 
-export function Copier({ loaded, preset, busy, writing, onApply }: {
+export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }: {
   loaded: Loaded;
   preset?: CopySelection;
   busy: boolean;
   writing: boolean;
-  onApply: (files: { name: string; text: string }[]) => Promise<string>;
+  onOpenEditor: () => void;
+  onApply: (files: DifficultyWrite[]) => Promise<string>;
 }) {
   const [error, setError] = useState<string | null>(null);
   const { diffs } = loaded;
@@ -72,11 +75,15 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
 
   const source = diffs.find((difficulty) => difficulty.file === sourceFile);
   const sourceMode = source && modeOf(source.map);
+  const timingMismatches = useMemo(() => new Set(source ? diffs
+    .filter((d) => d !== source && canReceiveHitsounds(d.map) && modeOf(d.map) === sourceMode && !sameBeatGrid(source.map, d.map))
+    .map(({ file }) => file) : []), [diffs, source, sourceMode]);
 
   const results = useMemo(() => {
     if (!source) return new Map<number, CopyResult>();
     const chosen = diffs.flatMap((d, i) =>
-      d !== source && targets.has(d.file) && canReceiveHitsounds(d.map) && modeOf(d.map) === sourceMode ? [i] : [],
+      d !== source && targets.has(d.file) && !timingMismatches.has(d.file)
+        && canReceiveHitsounds(d.map) && modeOf(d.map) === sourceMode ? [i] : [],
     );
     const plans = planCopy(
       source,
@@ -85,7 +92,7 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
       (map) => ({ ...defaultOptions(map), storyboardLeftovers: maniaStoryboard && modeOf(map) === Mode.Mania }),
     );
     return new Map(chosen.map((i, k) => [i, plans[k]!]));
-  }, [diffs, loaded.files, source, sourceMode, targets, maniaStoryboard]);
+  }, [diffs, loaded.files, source, sourceMode, targets, maniaStoryboard, timingMismatches]);
 
   const changed = [...results.values()].filter((r) => r.changed);
   const hasManiaTarget = sourceMode === Mode.Mania && diffs.some((d) => d !== source && modeOf(d.map) === Mode.Mania);
@@ -106,10 +113,15 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
   }
 
   async function apply() {
+    if (busy || !changed.length) return;
     setError(null);
     setDone(null);
     try {
-      const backup = await onApply(changed.map((r) => ({ name: r.file, text: r.text })));
+      const backup = await onApply(changed.map((r) => ({
+        name: r.file,
+        expected: diffs.find(({ file }) => file === r.file)!.text,
+        text: r.text,
+      })));
       setDone(backup);
     } catch (e) {
       setError(String(e));
@@ -132,7 +144,7 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
             <Table.Tr>
               <Table.Th>Difficulty</Table.Th>
               <Table.Th w={60} ta="center">Mode</Table.Th>
-              <Table.Th w={90}>Copy to</Table.Th>
+              <Table.Th w={90} ta="center">Copy to</Table.Th>
               <Table.Th>Status</Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -141,6 +153,7 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
               const taiko = modeOf(d.map) === Mode.Taiko;
               const isSource = source === d;
               const differentMode = sourceMode !== undefined && modeOf(d.map) !== sourceMode;
+              const differentTiming = timingMismatches.has(d.file);
               const result = results.get(i);
               return (
                 <Table.Tr key={d.file}>
@@ -149,20 +162,24 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
                   </Table.Td>
                   <Table.Td><ModeIcon difficulty={d} /></Table.Td>
                   <Table.Td>
-                    <Tooltip label={taiko ? "Taiko hitsounds decide note colour" : "Choose a reference in the same mode"} disabled={!taiko && !differentMode}>
-                      <Checkbox
-                        checked={targets.has(d.file) && !isSource && !taiko && !differentMode}
-                        disabled={busy || isSource || taiko || differentMode}
-                        onChange={() => toggleTarget(d.file)}
-                        aria-label={`Copy to ${versionOf(d.map)}`}
-                      />
-                    </Tooltip>
+                    <Group justify="center">
+                      <Tooltip label={taiko ? "Taiko hitsounds decide note colour" : "Choose a reference in the same mode"} disabled={!taiko && !differentMode}>
+                        <Checkbox
+                          checked={targets.has(d.file) && !isSource && !taiko && !differentMode && !differentTiming}
+                          disabled={busy || isSource || taiko || differentMode || differentTiming}
+                          onChange={() => toggleTarget(d.file)}
+                          aria-label={`Copy to ${versionOf(d.map)}`}
+                        />
+                      </Tooltip>
+                    </Group>
                   </Table.Td>
                   <Table.Td>
                     {isSource ? (
                       <Text size="sm" c="dimmed">
                         source
                       </Text>
+                    ) : differentTiming ? (
+                      <Text size="xs" c="orange.3">Timing differs from the reference</Text>
                     ) : result ? (
                       <ResultSummary result={result} />
                     ) : null}
@@ -175,13 +192,17 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
         </Table.ScrollContainer>
       </Paper>
 
+      {timingMismatches.size > 0 && (
+        <Text size="xs" c="orange.3" role="status">Copying requires matching timing offsets, BPM and meter.</Text>
+      )}
+
       {hasManiaTarget && (
         <Switch
           checked={maniaStoryboard}
           disabled={busy}
           onChange={(e) => setManiaStoryboard(e.currentTarget.checked)}
-          label="Put sounds without a free note into the storyboard"
-          description="Keysound workflow, mania difficulties only. Hitnormals are never storyboarded."
+          label="Keysound"
+          description="Add the sample to the storyboard if there is no free note."
         />
       )}
 
@@ -203,7 +224,7 @@ export function Copier({ loaded, preset, busy, writing, onApply }: {
         )}
       </Stack>
 
-      <DroppedList diffs={diffs} results={results} />
+      <DroppedList diffs={diffs} results={results} onOpenEditor={onOpenEditor} />
 
       {error && <Alert color="red" icon={<IconAlertTriangle />} title="Couldn't copy hitsounds">{error}</Alert>}
 
@@ -243,7 +264,11 @@ function ResultSummary({ result }: { result: CopyResult }) {
   );
 }
 
-function DroppedList({ diffs, results }: { diffs: Difficulty[]; results: Map<number, CopyResult> }) {
+function DroppedList({ diffs, results, onOpenEditor }: {
+  diffs: Difficulty[];
+  results: Map<number, CopyResult>;
+  onOpenEditor: () => void;
+}) {
   const withDrops = [...results].filter(([, r]) => r.report.dropped.length > 0);
   if (withDrops.length === 0) return null;
   return (
@@ -270,7 +295,7 @@ function DroppedList({ diffs, results }: { diffs: Difficulty[]; results: Map<num
                     {r.report.dropped.slice(0, 300).map((d, k) => (
                       <Table.Tr key={k}>
                         <Table.Td w={110} ff="monospace">
-                          <Anchor href={`osu://edit/${timestamp(d.time)}`} size="sm">
+                          <Anchor href={`osu://edit/${timestamp(d.time)}`} size="sm" onClick={onOpenEditor}>
                             {timestamp(d.time)}
                           </Anchor>
                         </Table.Td>

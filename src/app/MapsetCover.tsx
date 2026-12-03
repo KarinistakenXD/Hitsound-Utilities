@@ -1,4 +1,4 @@
-import { Box, Image } from "@mantine/core";
+import { Box, Image, Portal } from "@mantine/core";
 import { useEffect, useState } from "react";
 import type { Beatmap } from "../core/beatmap";
 import { readMapsetMedia } from "./backend";
@@ -9,7 +9,9 @@ export function coverFile(map: Beatmap, files: string[]) {
   return file && /\.(png|jpe?g|webp)$/i.test(file) ? file : undefined;
 }
 
-export function MapsetCover({ dir, name, revision = 0 }: { dir: string; name?: string; revision?: number }) {
+export function MapsetCover({ dir, name, revision = 0, pickerOpen }: {
+  dir: string; name?: string; revision?: number; pickerOpen?: boolean;
+}) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     setUrl(undefined);
@@ -28,8 +30,17 @@ export function MapsetCover({ dir, name, revision = 0 }: { dir: string; name?: s
   }, [dir, name, revision]);
 
   return (
-    <Box className="cover-art" aria-hidden>
-      {url && <Image src={url} alt="" w="100%" h="100%" fit="cover" onError={() => setUrl(undefined)} />}
-    </Box>
+    <>
+      <Box className="cover-art" aria-hidden>
+        {url && <Image src={url} alt="" w="100%" h="100%" fit="cover" onError={() => setUrl(undefined)} />}
+      </Box>
+      {pickerOpen !== undefined && (
+        <Portal>
+          <div className="mapset-picker-backdrop" data-open={pickerOpen || undefined} aria-hidden>
+            {url && <Image src={url} alt="" w="100%" h="100%" fit="cover" />}
+          </div>
+        </Portal>
+      )}
+    </>
   );
 }
