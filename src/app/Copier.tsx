@@ -6,19 +6,16 @@ import {
   Button,
   Checkbox,
   Group,
-  Loader,
   Paper,
-  Radio,
   ScrollArea,
   Stack,
   Switch,
   Table,
   Text,
-  Title,
   Tooltip,
 } from "@mantine/core";
-import { IconAlertTriangle, IconCheck, IconCopy } from "@tabler/icons-react";
-import { useEffect, useMemo, useState } from "react";
+import { IconAlertTriangle, IconCheck, IconDeviceFloppy } from "@tabler/icons-react";
+import { useMemo, useState } from "react";
 import { Mode, modeOf, versionOf } from "../core/beatmap";
 import { defaultOptions, type DropReason } from "../core/copier";
 import {
@@ -26,11 +23,10 @@ import {
   type CopyResult,
   type Difficulty,
   guessSource,
-  loadDifficulties,
   planCopy,
 } from "../core/mapset";
-import { readMapset, writeDifficulties } from "./backend";
 import { timestamp } from "./format";
+import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
 
 const REASON: Record<DropReason, string> = {
   "no-note": "no note at this time",
@@ -43,162 +39,127 @@ const REASON: Record<DropReason, string> = {
 // Sounds the target really loses. "no-note" is expected in easier difficulties.
 const lost = (r: CopyResult) => r.report.dropped.filter((d) => d.reason !== "no-note");
 
-const MODE_LABEL: Record<Mode, string> = {
-  [Mode.Standard]: "osu!",
-  [Mode.Taiko]: "taiko",
-  [Mode.Catch]: "catch",
-  [Mode.Mania]: "mania",
-};
-
 interface Loaded {
   diffs: Difficulty[];
   files: string[];
 }
 
-export function Copier({ dir, onWritten }: { dir: string; onWritten: () => void }) {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+export interface CopySelection {
+  source: string;
+  target: string;
+}
+
+export function Copier({ loaded, preset, busy, writing, onApply }: {
+  loaded: Loaded;
+  preset?: CopySelection;
+  busy: boolean;
+  writing: boolean;
+  onApply: (files: { name: string; text: string }[]) => Promise<string>;
+}) {
   const [error, setError] = useState<string | null>(null);
-  const [source, setSource] = useState<number | null>(null);
-  const [targets, setTargets] = useState<Set<number>>(new Set());
+  const { diffs } = loaded;
+  const [sourceFile, setSource] = useState(() => {
+    if (preset) return preset.source;
+    const guess = guessSource(diffs.map((difficulty) => difficulty.map));
+    const match = guess === undefined ? undefined : diffs[guess];
+    return match && canReceiveHitsounds(match.map) ? match.file : "";
+  });
+  const [targets, setTargets] = useState(() => new Set(
+    preset ? [preset.target] : diffs.filter(({ map }) => canReceiveHitsounds(map)).map(({ file }) => file),
+  ));
   const [maniaStoryboard, setManiaStoryboard] = useState(true);
-  const [writing, setWriting] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  async function load() {
-    try {
-      const mapset = await readMapset(dir);
-      // Object count is a decent stand-in for difficulty order without star ratings.
-      const diffs = loadDifficulties(mapset.osu).sort((a, b) => a.map.hitObjects.length - b.map.hitObjects.length);
-      const guess = guessSource(diffs.map((d) => d.map)) ?? null;
-      setLoaded({ diffs, files: mapset.files });
-      setSource(guess);
-      setTargets(new Set(diffs.flatMap((d, i) => (i !== guess && canReceiveHitsounds(d.map) ? [i] : []))));
-      setError(null);
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, [dir]);
+  const source = diffs.find((difficulty) => difficulty.file === sourceFile);
+  const sourceMode = source && modeOf(source.map);
 
   const results = useMemo(() => {
-    if (!loaded || source === null) return new Map<number, CopyResult>();
-    const chosen = [...targets].filter((i) => i !== source);
+    if (!source) return new Map<number, CopyResult>();
+    const chosen = diffs.flatMap((d, i) =>
+      d !== source && targets.has(d.file) && canReceiveHitsounds(d.map) && modeOf(d.map) === sourceMode ? [i] : [],
+    );
     const plans = planCopy(
-      loaded.diffs[source]!,
-      chosen.map((i) => loaded.diffs[i]!),
+      source,
+      chosen.map((i) => diffs[i]!),
       loaded.files,
       (map) => ({ ...defaultOptions(map), storyboardLeftovers: maniaStoryboard && modeOf(map) === Mode.Mania }),
     );
     return new Map(chosen.map((i, k) => [i, plans[k]!]));
-  }, [loaded, source, targets, maniaStoryboard]);
+  }, [diffs, loaded.files, source, sourceMode, targets, maniaStoryboard]);
 
-  if (error)
-    return (
-      <Alert color="red" icon={<IconAlertTriangle />} title="Couldn't read this mapset">
-        {error}
-      </Alert>
-    );
-  if (!loaded) return <Loader />;
-
-  const { diffs } = loaded;
-  const meta = diffs[0]?.map.metadata;
   const changed = [...results.values()].filter((r) => r.changed);
-  const hasManiaTarget = diffs.some((d, i) => i !== source && modeOf(d.map) === Mode.Mania);
+  const hasManiaTarget = sourceMode === Mode.Mania && diffs.some((d) => d !== source && modeOf(d.map) === Mode.Mania);
 
-  function toggleTarget(i: number) {
+  function toggleTarget(file: string) {
     setDone(null);
     setTargets((current) => {
       const next = new Set(current);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
+      if (next.has(file)) next.delete(file);
+      else next.add(file);
       return next;
     });
   }
 
-  function chooseSource(i: number) {
+  function chooseSource(file: string) {
     setDone(null);
-    setSource(i);
+    setSource(file);
   }
 
   async function apply() {
-    setWriting(true);
+    setError(null);
+    setDone(null);
     try {
-      const backup = await writeDifficulties(
-        dir,
-        changed.map((r) => ({ name: r.file, text: r.text })),
-      );
+      const backup = await onApply(changed.map((r) => ({ name: r.file, text: r.text })));
       setDone(backup);
-      await load();
-      onWritten();
     } catch (e) {
       setError(String(e));
-    } finally {
-      setWriting(false);
     }
   }
 
   return (
-    <Stack gap="md" maw={1000}>
-      <div>
-        <Title order={3}>
-          {meta?.get("Artist")} - {meta?.get("Title")}
-        </Title>
-        <Text size="sm" c="dimmed">
-          mapped by {meta?.get("Creator")} · {diffs.length} difficulties
-        </Text>
-      </div>
-
-      <Paper withBorder>
-        <Table verticalSpacing="xs" highlightOnHover>
+    <Stack gap="xs" maw={1000}>
+      <DifficultyPicker
+        diffs={diffs.filter(({ map }) => canReceiveHitsounds(map))}
+        value={source?.file}
+        disabled={busy}
+        onChange={chooseSource}
+      />
+      {preset && <Text size="sm" c="dimmed">Review the copy preview before applying it to the selected difficulty.</Text>}
+      <Paper className="workbench-panel" withBorder>
+        <Table.ScrollContainer minWidth={570} type="native">
+        <Table verticalSpacing={6} highlightOnHover>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th w={70}>Source</Table.Th>
-              <Table.Th w={70}>Copy to</Table.Th>
               <Table.Th>Difficulty</Table.Th>
-              <Table.Th w={110}>Mode</Table.Th>
-              <Table.Th w={330}>Result</Table.Th>
+              <Table.Th w={60} ta="center">Mode</Table.Th>
+              <Table.Th w={90}>Copy to</Table.Th>
+              <Table.Th>Status</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {diffs.map((d, i) => {
               const taiko = modeOf(d.map) === Mode.Taiko;
+              const isSource = source === d;
+              const differentMode = sourceMode !== undefined && modeOf(d.map) !== sourceMode;
               const result = results.get(i);
-              const keys = d.map.difficulty.get("CircleSize");
               return (
                 <Table.Tr key={d.file}>
                   <Table.Td>
-                    <Radio
-                      checked={source === i}
-                      onChange={() => chooseSource(i)}
-                      aria-label={`Use ${versionOf(d.map)} as source`}
-                    />
+                    <DifficultyLabel difficulty={d} strong={isSource} />
                   </Table.Td>
+                  <Table.Td><ModeIcon difficulty={d} /></Table.Td>
                   <Table.Td>
-                    <Tooltip label="Taiko hitsounds decide note colour, so they are never copied" disabled={!taiko}>
+                    <Tooltip label={taiko ? "Taiko hitsounds decide note colour" : "Choose a reference in the same mode"} disabled={!taiko && !differentMode}>
                       <Checkbox
-                        checked={targets.has(i) && source !== i && !taiko}
-                        disabled={source === i || taiko}
-                        onChange={() => toggleTarget(i)}
+                        checked={targets.has(d.file) && !isSource && !taiko && !differentMode}
+                        disabled={busy || isSource || taiko || differentMode}
+                        onChange={() => toggleTarget(d.file)}
                         aria-label={`Copy to ${versionOf(d.map)}`}
                       />
                     </Tooltip>
                   </Table.Td>
                   <Table.Td>
-                    <Text size="sm" fw={source === i ? 600 : 400}>
-                      {versionOf(d.map)}
-                    </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <Badge variant="light" color={taiko ? "gray" : "sky"}>
-                      {MODE_LABEL[modeOf(d.map)]}
-                      {modeOf(d.map) === Mode.Mania && ` ${keys}K`}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td>
-                    {source === i ? (
+                    {isSource ? (
                       <Text size="sm" c="dimmed">
                         source
                       </Text>
@@ -211,21 +172,23 @@ export function Copier({ dir, onWritten }: { dir: string; onWritten: () => void 
             })}
           </Table.Tbody>
         </Table>
+        </Table.ScrollContainer>
       </Paper>
 
       {hasManiaTarget && (
         <Switch
           checked={maniaStoryboard}
+          disabled={busy}
           onChange={(e) => setManiaStoryboard(e.currentTarget.checked)}
           label="Put sounds without a free note into the storyboard"
           description="Keysound workflow, mania difficulties only. Hitnormals are never storyboarded."
         />
       )}
 
-      <Group>
+      <Stack align="center" gap={5}>
         <Button
-          leftSection={<IconCopy size={16} />}
-          disabled={source === null || changed.length === 0}
+          leftSection={<IconDeviceFloppy size={16} />}
+          disabled={busy || !source || changed.length === 0}
           loading={writing}
           onClick={apply}
         >
@@ -233,17 +196,19 @@ export function Copier({ dir, onWritten }: { dir: string; onWritten: () => void 
             ? "Nothing to copy"
             : `Copy hitsounds to ${changed.length} ${changed.length === 1 ? "difficulty" : "difficulties"}`}
         </Button>
-        {source === null && (
+        {!source && (
           <Text size="sm" c="dimmed">
             Pick the difficulty that holds the hitsounds.
           </Text>
         )}
-      </Group>
+      </Stack>
 
       <DroppedList diffs={diffs} results={results} />
 
+      {error && <Alert color="red" icon={<IconAlertTriangle />} title="Couldn't copy hitsounds">{error}</Alert>}
+
       {done && (
-        <Alert color="green" icon={<IconCheck />} title="Hitsounds copied">
+        <Alert className="panel-enter" color="green" icon={<IconCheck />} title="Hitsounds copied">
           Previous versions were backed up to{" "}
           <Text span ff="monospace" size="sm">
             {done}
@@ -282,20 +247,21 @@ function DroppedList({ diffs, results }: { diffs: Difficulty[]; results: Map<num
   const withDrops = [...results].filter(([, r]) => r.report.dropped.length > 0);
   if (withDrops.length === 0) return null;
   return (
-    <Paper withBorder>
+    <Paper className="workbench-panel" withBorder>
       <Accordion variant="default" chevronPosition="left">
         {withDrops.map(([i, r]) => (
           <Accordion.Item key={r.file} value={r.file}>
             <Accordion.Control>
-              <Text size="sm">
-                {versionOf(diffs[i]!.map)}: {r.report.dropped.length} sounds not copied
+              <Group gap="xs">
+                <DifficultyLabel difficulty={diffs[i]!} />
+                <Text size="sm" c="dimmed">{r.report.dropped.length} sounds not copied</Text>
                 {lost(r).length > 0 && (
                   <Text span c="orange" size="sm">
                     {" "}
                     ({lost(r).length} lost)
                   </Text>
                 )}
-              </Text>
+              </Group>
             </Accordion.Control>
             <Accordion.Panel>
               <ScrollArea.Autosize mah={280}>
@@ -318,7 +284,7 @@ function DroppedList({ diffs, results }: { diffs: Difficulty[]; results: Map<num
               {r.report.dropped.length > 300 && (
                 <Text size="xs" c="dimmed" mt="xs">
                   and {r.report.dropped.length - 300} more
-                </Text>
+                 </Text>
               )}
             </Accordion.Panel>
           </Accordion.Item>

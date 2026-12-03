@@ -10,7 +10,7 @@
     "beforeBuildCommand": "npm run build"
   },
   "app": {
-    "windows": [{ "title": "Hitsound Utilities", "width": 1180, "height": 760, "minWidth": 900, "minHeight": 560 }],
+    "windows": [{ "title": "Hitsound Utilities", "width": 860, "height": 620, "minWidth": 680, "minHeight": 520 }],
     "security": { "csp": null }
   },
   "bundle": {

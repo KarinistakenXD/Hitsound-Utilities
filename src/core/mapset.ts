@@ -5,6 +5,7 @@ export interface Difficulty {
   file: string; // file name inside the mapset folder
   text: string; // as read, for backups and change detection
   map: Beatmap;
+  stars?: number;
 }
 
 export interface CopyResult {
