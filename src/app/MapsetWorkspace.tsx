@@ -1,13 +1,16 @@
 import { Alert, Button, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
 import { IconDeviceFloppy, IconFolders, IconScan } from "@tabler/icons-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { modeOf } from "../core/beatmap";
 import { type Difficulty, loadDifficulties } from "../core/mapset";
+import { mapsetWebId } from "../core/mapset-web-id";
 import { type DifficultyWrite, readMapset, writeDifficulties } from "./backend";
 import { type CopySelection, Copier } from "./Copier";
 import { Detective } from "./Detective";
 import { MapsetModeIcons } from "./DifficultyLabel";
 import { coverFile, MapsetCover } from "./MapsetCover";
+import { MapsetStatus } from "./MapsetStatus";
+import { MapperLink } from "./MapperLink";
 
 export function MapsetWorkspace({
   dir, revision, tab, setTab, toolbar, externalBusy, pickerOpen, mapsetNotice, outsideSongs,
@@ -34,6 +37,7 @@ export function MapsetWorkspace({
   const [loading, setLoading] = useState(true);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tabDrag = useRef<{ pointerId: number; startX: number; offset: number; width: number } | null>(null);
   const readId = useRef(0);
   const reload = useCallback(async () => {
     const id = ++readId.current;
@@ -69,6 +73,39 @@ export function MapsetWorkspace({
   function switchTab(value: string | null) {
     if (tab !== value) setBouncingTab(value);
     setTab(value);
+  }
+
+  function startTabDrag(event: PointerEvent<HTMLDivElement>) {
+    if (pickerOpen || !event.isPrimary || event.button !== 0 || tabDrag.current) return;
+    if (!(event.target instanceof Element) || !event.target.closest(".workbench-tab[data-active]")) return;
+    const nav = event.currentTarget;
+    const width = nav.getBoundingClientRect().width / 3;
+    const offset = tab === "detective" ? width : 0;
+    nav.setPointerCapture(event.pointerId);
+    tabDrag.current = { pointerId: event.pointerId, startX: event.clientX, offset, width };
+    nav.style.setProperty("--tab-drag-offset", `${offset}px`);
+    nav.dataset.dragging = "";
+  }
+
+  function moveTabDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = tabDrag.current;
+    if (drag?.pointerId !== event.pointerId) return;
+    const offset = Math.max(0, Math.min(2 * drag.width, drag.offset + event.clientX - drag.startX));
+    event.currentTarget.style.setProperty("--tab-drag-offset", `${offset}px`);
+  }
+
+  function endTabDrag(event: PointerEvent<HTMLDivElement>) {
+    const drag = tabDrag.current;
+    if (drag?.pointerId !== event.pointerId) return;
+    tabDrag.current = null;
+    delete event.currentTarget.dataset.dragging;
+    event.currentTarget.style.removeProperty("--tab-drag-offset");
+    if (event.type === "pointerup" && !pickerOpen) {
+      const offset = drag.offset + event.clientX - drag.startX;
+      const slot = Math.round(offset / drag.width);
+      if (slot >= 2) onChooseMapset();
+      else switchTab(slot === 1 ? "detective" : "copier");
+    }
   }
 
   function reviewCopy(value: CopySelection) {
@@ -116,8 +153,10 @@ export function MapsetWorkspace({
           <Group gap={9} wrap="nowrap">
             <Title order={2} lineClamp={2}>{meta.get("TitleUnicode") || meta.get("Title") || "Untitled mapset"}</Title>
             <MapsetModeIcons modes={modes} />
+            <MapsetStatus {...mapsetWebId(data.diffs.map(({ map }) => map.metadata))} />
           </Group>
           <Text size="sm" lineClamp={1}>{meta.get("ArtistUnicode") || meta.get("Artist") || "Unknown artist"}</Text>
+          <MapperLink name={meta.get("Creator")} />
           <Group gap="xs" mt={6}>
             {toolbar}
             <Text size="xs" className="cover-count">{data.diffs.length} {data.diffs.length === 1 ? "difficulty" : "difficulties"}</Text>
@@ -126,7 +165,9 @@ export function MapsetWorkspace({
       </section>
       <Tabs value={tab} onChange={switchTab} keepMountedMode="display-none" variant="unstyled">
         <Group className="workbench-tab-strip" gap={0} wrap="nowrap">
-          <div className="workbench-nav" data-tab={pickerOpen ? "mapsets" : tab}>
+          <div className="workbench-nav" data-tab={pickerOpen ? "mapsets" : tab}
+            onPointerDown={startTabDrag} onPointerMove={moveTabDrag} onPointerUp={endTabDrag}
+            onPointerCancel={endTabDrag} onLostPointerCapture={endTabDrag}>
             <Tabs.List className="workbench-tabs" aria-label="Hitsound tools">
               <Tabs.Tab className="workbench-tab" value="copier" data-bounce={bouncingTab === "copier" || undefined}
                 leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>Copy Hitsound</Tabs.Tab>

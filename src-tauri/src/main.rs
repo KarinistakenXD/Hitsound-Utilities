@@ -9,6 +9,12 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tauri::Manager;
 
+mod mapset_online;
+mod project;
+
+#[cfg(windows)]
+mod stable_editor;
+
 #[derive(Serialize)]
 struct MapsetFolder {
     name: String,
@@ -16,6 +22,10 @@ struct MapsetFolder {
     saved: u64, // ms since epoch of the newest .osu in the folder
     #[serde(skip_serializing_if = "Vec::is_empty")]
     headers: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    images: Vec<String>,
+    #[serde(rename = "osuNames", skip_serializing_if = "Vec::is_empty")]
+    osu_names: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -61,7 +71,8 @@ fn resolve_songs_folder(path: String) -> Result<String, String> {
     }
     let parent_path = root.to_string_lossy().into_owned();
     if root.file_name().is_some_and(|name| name.eq_ignore_ascii_case("Songs"))
-        || !scan_mapsets(&parent_path, Some(1), false)?.is_empty()
+        || fs::read_dir(&root).map_err(|error| error.to_string())?.flatten()
+            .any(|entry| scan_mapset(&entry.path(), false).is_some())
     {
         return Ok(parent_path);
     }
@@ -82,57 +93,86 @@ async fn recent_mapsets(
     .map_err(|error| error.to_string())?
 }
 
-fn scan_mapsets(songs: &str, limit: Option<usize>, include_headers: bool) -> Result<Vec<MapsetFolder>, String> {
-    let mut folders = Vec::new();
-    for entry in fs::read_dir(songs).map_err(|e| e.to_string())?.flatten() {
-        let path = entry.path();
-        if !path.is_dir() {
-            continue;
-        }
-        let Ok(files) = fs::read_dir(&path) else { continue };
-        let mut saved = None;
-        let mut headers = Vec::new();
-        for file in files.flatten() {
-            let path = file.path();
-            if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("osu")) {
-                continue;
-            }
-            let Ok(metadata) = file.metadata() else { continue };
-            if !metadata.is_file() {
-                continue;
-            }
-            let Ok(modified) = metadata.modified() else { continue };
-            let Ok(age) = modified.duration_since(UNIX_EPOCH) else { continue };
-            saved = saved.max(Some(age.as_millis() as u64));
-            if include_headers {
-                // The picker needs metadata and rulesets. Skip loading the chart body.
-                if let Ok(file) = fs::File::open(path) {
-                    let mut bytes = Vec::new();
-                    if file.take(8192).read_to_end(&mut bytes).is_ok() {
-                        let header = String::from_utf8_lossy(&bytes)
-                            .lines()
-                            .take_while(|line| !matches!(line.trim(), "[Events]" | "[TimingPoints]" | "[HitObjects]"))
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        headers.push(header);
-                    }
-                }
-            }
-        }
-        if let Some(saved) = saved {
-            folders.push(MapsetFolder {
-                name: entry.file_name().to_string_lossy().into_owned(),
-                path: path.to_string_lossy().into_owned(),
-                saved,
-                headers,
-            });
-        }
+#[tauri::command]
+async fn active_editor_file(songs: String) -> Option<String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || stable_editor::active_filename(Path::new(&songs)))
+            .await
+            .ok()
+            .flatten()
     }
+    #[cfg(not(windows))]
+    {
+        let _ = songs;
+        None
+    }
+}
+
+fn scan_mapsets(songs: &str, limit: Option<usize>, include_headers: bool) -> Result<Vec<MapsetFolder>, String> {
+    let mut folders: Vec<_> = fs::read_dir(songs).map_err(|e| e.to_string())?.flatten()
+        .filter_map(|entry| scan_mapset(&entry.path(), include_headers))
+        .collect();
     folders.sort_by(|a, b| b.saved.cmp(&a.saved));
     if let Some(limit) = limit {
         folders.truncate(limit);
     }
     Ok(folders)
+}
+
+#[tauri::command]
+async fn mapset_headers(songs: String, names: Vec<String>) -> Result<Vec<MapsetFolder>, String> {
+    if names.len() > 48 || names.iter().any(|name| !is_root_filename(name)) {
+        return Err("Choose up to 48 direct Songs subfolders.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        names.iter().filter_map(|name| scan_mapset(&Path::new(&songs).join(name), true)).collect()
+    }).await.map_err(|error| error.to_string())
+}
+
+fn scan_mapset(dir: &Path, include_headers: bool) -> Option<MapsetFolder> {
+    let mut saved = None;
+    let mut headers = Vec::new();
+    let mut images = Vec::new();
+    let mut osu_names = Vec::new();
+    for file in fs::read_dir(dir).ok()?.flatten() {
+        let path = file.path();
+        let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+        if !extension.eq_ignore_ascii_case("osu") {
+            if include_headers && matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp") {
+                images.push(file.file_name().to_string_lossy().into_owned());
+            }
+            continue;
+        }
+        let Ok(metadata) = file.metadata() else { continue };
+        if !metadata.is_file() { continue; }
+        let Ok(modified) = metadata.modified() else { continue };
+        let Ok(age) = modified.duration_since(UNIX_EPOCH) else { continue };
+        saved = saved.max(Some(age.as_millis() as u64));
+        if cfg!(windows) {
+            osu_names.push(file.file_name().to_string_lossy().into_owned());
+        }
+        if include_headers {
+            // Keep background events while avoiding the chart body.
+            if let Ok(file) = fs::File::open(path) {
+                let mut bytes = Vec::new();
+                if file.take(8192).read_to_end(&mut bytes).is_ok() {
+                    let header = String::from_utf8_lossy(&bytes).lines()
+                        .take_while(|line| !matches!(line.trim(), "[TimingPoints]" | "[HitObjects]"))
+                        .collect::<Vec<_>>().join("\n");
+                    headers.push(header);
+                }
+            }
+        }
+    }
+    Some(MapsetFolder {
+        name: dir.file_name()?.to_string_lossy().into_owned(),
+        path: dir.to_string_lossy().into_owned(),
+        saved: saved?,
+        headers,
+        images,
+        osu_names,
+    })
 }
 
 #[tauri::command]
@@ -326,10 +366,23 @@ fn replace_difficulty(target: &Path, file: &DifficultyWrite, stamp: &str) -> Res
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|_app| {
+            #[cfg(windows)]
+            if let Some(window) = _app.get_webview_window("main") {
+                window.set_decorations(false)?;
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             default_songs_folder,
             resolve_songs_folder,
             recent_mapsets,
+            mapset_headers,
+            mapset_online::online_mapset_status,
+            project::latest_release,
+            project::open_project_link,
+            project::open_mapper_profile,
+            active_editor_file,
             read_mapset,
             read_mapset_media,
             reveal_mapset_file,

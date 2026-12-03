@@ -12,9 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: python tests/test.py
 
   bundle:
     name: Bundle (${{ matrix.platform }})
@@ -38,15 +41,23 @@ jobs:
       - if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf libfuse2
       - run: npm ci
-      # Builds the installers and attaches them to a draft release for the tag.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: Hitsound Utilities ${{ github.ref_name }}
+          releaseName: ${{ github.ref_type == 'tag' && format('Hitsound Utilities {0}', github.ref_name) || '' }}
           releaseDraft: true
           includeUpdaterJson: false
           args: ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: Hitsound Utilities (${{ matrix.platform }})
+          path: |
+            src-tauri/target/**/bundle/nsis/*.exe
+            src-tauri/target/**/bundle/appimage/*.AppImage
+            src-tauri/target/**/bundle/dmg/*.dmg
+          if-no-files-found: error

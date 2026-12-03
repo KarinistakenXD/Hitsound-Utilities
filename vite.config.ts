@@ -7,12 +7,15 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import type { DifficultyWrite } from "./src/app/backend";
+import appConfig from "./src-tauri/tauri.conf.json" with { type: "json" };
 
 // Browser stand-in for the Rust commands, only active under `vite dev`. Set
 // HSTOOL_SONGS to a folder of mapsets to work on the UI without building Tauri.
 function devApi(): Plugin {
   const commands: Record<string, (args: any) => unknown> = {
     default_songs_folder: () => process.env.HSTOOL_SONGS ?? null,
+    online_mapset_status: () => null,
+    latest_release: () => ({ installed: appConfig.version, latest: null, updateAvailable: false }),
     resolve_songs_folder: ({ path }) => {
       if (typeof path !== "string" || !isAbsolute(path) || !existsSync(path) || !statSync(path).isDirectory()) {
         throw new Error("That folder is unavailable. Choose your osu!stable folder or its Songs folder.");
@@ -32,21 +35,17 @@ function devApi(): Plugin {
       throw new Error("No Songs folder or mapset subfolders found. Choose the osu!stable installation or its Songs folder.");
     },
     recent_mapsets: ({ songs, limit, includeHeaders }) =>
-      readdirSync(songs)
-        .map((name) => join(songs, name))
-        .filter((path) => statSync(path).isDirectory())
-        .map((path) => {
-          const charts = readdirSync(path, { withFileTypes: true })
-            .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".osu"))
-            .map(({ name }) => join(path, name));
-          return {
-            name: basename(path), path, saved: Math.max(0, ...charts.map((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0)),
-            headers: includeHeaders ? charts.map(readHeader).filter((header) => header !== undefined) : undefined,
-          };
-        })
-        .filter((m) => m.saved > 0)
+      readdirSync(songs).map((name) => scanMapset(join(songs, name), includeHeaders))
+        .filter((mapset) => mapset !== undefined)
         .sort((a, b) => b.saved - a.saved)
         .slice(0, limit ?? undefined),
+    mapset_headers: ({ songs, names }) => {
+      if (!Array.isArray(names) || names.length > 48 || names.some((name) =>
+        typeof name !== "string" || !name || name === "." || name === ".." || /[/\\:\0]/.test(name))) {
+        throw new Error("Choose up to 48 direct Songs subfolders.");
+      }
+      return names.map((name) => scanMapset(join(songs, name), true)).filter((mapset) => mapset !== undefined);
+    },
     read_mapset: ({ dir }) => {
       const files = readdirSync(dir).filter((f) => statSync(join(dir, f)).isFile());
       return {
@@ -155,12 +154,28 @@ function writePreview(dir: string, files: DifficultyWrite[], stamp: string) {
   return backup;
 }
 
+function scanMapset(path: string, includeHeaders: boolean) {
+  try {
+    const files = readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isFile());
+    const charts = files.filter(({ name }) => /\.osu$/i.test(name)).map(({ name }) => join(path, name));
+    const saved = Math.max(0, ...charts.map((file) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+    if (!saved) return undefined;
+    return {
+      name: basename(path), path, saved,
+      headers: includeHeaders ? charts.map(readHeader).filter((header) => header !== undefined) : undefined,
+      images: includeHeaders ? files.map(({ name }) => name).filter((name) => /\.(png|jpe?g|webp)$/i.test(name)) : undefined,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function readHeader(path: string) {
   let file: number | undefined;
   try {
     file = openSync(path, "r");
     const bytes = Buffer.alloc(8192);
-    return bytes.toString("utf8", 0, readSync(file, bytes)).split(/\r?\n\[(?:Events|TimingPoints|HitObjects)\]\s*/i, 1)[0]!;
+    return bytes.toString("utf8", 0, readSync(file, bytes)).split(/\r?\n\[(?:TimingPoints|HitObjects)\]\s*/i, 1)[0]!;
   } catch {
     return undefined;
   } finally {

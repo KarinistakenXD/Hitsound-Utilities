@@ -10,7 +10,7 @@ Bug reports, technical feedback and contributions are welcome.
 
 ## Download
 
-[Get the latest release](https://github.com/KarinistakenXD/Hitsound-Utilities/releases/latest) for
+[Browse releases](https://github.com/KarinistakenXD/Hitsound-Utilities/releases) for
 **Windows x64** (`.exe`), **Linux x64** (`.AppImage`), or **macOS** (separate `.dmg` files
 for Apple silicon and Intel). The macOS builds are unsigned.
 
@@ -22,19 +22,31 @@ for Apple silicon and Intel). The macOS builds are unsigned.
 2. In **Copy Hitsound**, pick a reference and the targets, review the preview, then apply.
    Targets need the same mode and matching timing. The app backs up the files it replaces.
    The **Keysound** switch puts leftover mania samples in the storyboard.
-3. In **Detection**, choose a reference to find hitsound differences, missing notes,
+3. In **Detection**, review the automatic comparison or pick a reference to find hitsound differences, missing hitobjects,
    storyboarded sounds and missing named samples. Use a timestamp to inspect a finding
    in the osu! editor, or **Resolve this** to open the matching copy preview.
 4. Expand **Sample delay** to find WAV and OGG files with a possible late onset.
    Click the filename to locate it and confirm the delay by listening.
 
-**Auto-detect mapset** follows osu!stable through [tosu](https://github.com/tosuapp/tosu) when
-both apps use the same Songs folder. The fallback checks recent saves every 15 seconds.
+Use the title-bar arrows to revisit mapsets in this session. An earlier map stays
+pinned until you return to the current one. **Updates** checks for a newer stable
+release and opens GitHub Releases to download it.
+
+**Auto-detect mapset** follows the open editor difficulty on Windows when Hitsound Utilities
+uses that osu!stable installation's Songs folder. For song select and gameplay, run
+[StreamCompanion](https://piotrekol.github.io/StreamCompanion/guide/getting-started.html)
+on Windows with its default local web server port (20727), or use
+[tosu](https://github.com/tosuapp/tosu). The reader and Hitsound Utilities need to use
+the same Songs folder. The fallback checks recent saves every 15 seconds. A mapset
+you open manually stays selected until you return to the current mapset.
 On macOS, you can start with an extracted mapset. For osu!stable under Wine, look for
 `Songs` inside your Wine prefix.
 
 Mode icons use local, no-mod star estimates from [rosu-pp-js](https://github.com/MaxOhn/rosu-pp-js)
 and osu!'s star colors.
+
+The desktop app checks the open mapset's submitted ID on osu!web for its current status.
+Local mapsets are marked with a desktop icon.
 
 **Taiko:** lol no, making hitsound for taiko is obviously not… Copying additions can
 change the note colour or size.
@@ -79,12 +91,14 @@ The CLI checks for missing named samples in the mapset folder and its subfolders
 
 Install Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your
 platform. These include MSVC and WebView2 on Windows, Xcode Command Line Tools on macOS,
-and WebKitGTK development packages on Linux. After `npm ci`, run the app with
+and WebKitGTK and OpenSSL development packages on Linux. After `npm ci`, run the app with
 `npm run tauri dev` or build an installer with `npm run tauri build`.
 The local installer goes in `src-tauri/target/release/bundle`.
 
 Pushing a `v*` tag builds installers for Windows, Linux, and both macOS architectures
-and attaches them to a draft GitHub release. The macOS installers are unsigned.
+and attaches them to a draft GitHub release. Running the **build** workflow manually
+on a branch makes the installers available as GitHub Actions artifacts. The macOS
+installers are unsigned.
 
 ### Preview the UI in a browser
 
@@ -105,6 +119,7 @@ npm.cmd run dev
 ```sh
 npm test
 npm test -- tests/detective.test.ts tests/sample-delay.test.ts
+python tests/test.py
 npm exec -- tsx scripts/copy.ts "<mapset folder>"
 ```
 

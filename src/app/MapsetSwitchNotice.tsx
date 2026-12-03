@@ -6,7 +6,7 @@ export function MapsetSwitchNotice({ live, name, onGo }: { live: boolean; name: 
     <div className="activity-island activity-switch">
       <button type="button" title={name} onClick={onGo}>
         <IconArrowUpRight size={14} aria-hidden />
-        {label}
+        <span className="activity-label">{label}</span>
       </button>
     </div>
   );
