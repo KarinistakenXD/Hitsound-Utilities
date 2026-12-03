@@ -8,13 +8,20 @@ export interface StoryboardSample {
 }
 
 // Sample,time,layer,"file",volume
-const SAMPLE_LINE = /^Sample,(-?[\d.]+),(\d+),"?([^"]*)"?(?:,(\d+))?\s*$/;
+const SAMPLE_LINE = /^Sample,(-?[\d.]+),(\d+),(?:"([^"]*)"|([^",]*))(?:,(\d+))?\s*$/;
 
 export function storyboardSamples(map: Beatmap): StoryboardSample[] {
   const samples: StoryboardSample[] = [];
   for (const line of [...map.head, ...map.middle]) {
     const m = SAMPLE_LINE.exec(line);
-    if (m) samples.push({ time: Number(m[1]), layer: Number(m[2]), file: m[3]!, volume: Number(m[4] ?? 100) });
+    if (m) {
+      samples.push({
+        time: Number(m[1]),
+        layer: Number(m[2]),
+        file: m[3] ?? m[4]!.trimEnd(),
+        volume: Number(m[5] ?? 100),
+      });
+    }
   }
   return samples;
 }
