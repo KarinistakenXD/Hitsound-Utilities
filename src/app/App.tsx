@@ -1,6 +1,6 @@
-import { ActionIcon, Alert, AppShell, Button, Center, Group, Loader, Modal, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
-import { IconFolderOpen, IconReload } from "@tabler/icons-react";
+import { IconBroadcast, IconFolderOpen, IconReload } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
@@ -8,6 +8,7 @@ import {
   defaultSongsFolder, inTauri, type MapsetFolder, pickFolder, readMapset, recentMapsets,
   resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
+import { useLazerFeed } from "./lazer-feed";
 import { useMapsetFeed } from "./mapset-feed";
 import { MapsetList } from "./MapsetList";
 import { MapsetSwitchNotice } from "./MapsetSwitchNotice";
@@ -20,6 +21,7 @@ import "./workbench.css";
 
 const SONGS_KEY = "songsFolder";
 const AUTO_KEY = "autoDetectMapset";
+const LAZER_KEY = "showLazerBeatmap";
 const EDITOR_NOTICE_MS = 2_000;
 const RELOAD_NOTICE_MS = 800;
 const DIALOG_TRANSITION = {
@@ -39,6 +41,7 @@ export function App() {
   const [history, setHistory] = useState<MapsetHistory>({ paths: [], index: -1 });
   const [tab, setTab] = useState<string | null>("copier");
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "false");
+  const [showLazer, setShowLazer] = useState(() => localStorage.getItem(LAZER_KEY) === "true");
   const [modal, setModal] = useState<"mapsets" | "settings" | "about" | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export function App() {
   const lastCurrentPath = useRef<string | null>(null);
   const internalSaves = useRef(new Map<string, { saved: number; previous: number }>());
   const editorFile = useStableEditor(songs);
+  const lazer = useLazerFeed(showLazer);
   const editorMapset = useMemo(() => findEditorMapset(recent, editorFile), [recent, editorFile]);
   const streamCompanionFolder = useMapsetFeed(navigator.userAgent.includes("Windows") ? songs : null, streamCompanionFeed);
   const tosuFolder = useMapsetFeed(songs, tosuFeed);
@@ -281,6 +285,11 @@ export function App() {
     localStorage.setItem(AUTO_KEY, String(value));
   }
 
+  function changeLazer(value: boolean) {
+    setShowLazer(value);
+    localStorage.setItem(LAZER_KEY, String(value));
+  }
+
   function openPicker() {
     setPickerError(null);
     setMapsetNotice(null);
@@ -308,6 +317,9 @@ export function App() {
 
   const spinning = checking || checkingMap || applying;
   const activity = applying ? "Copying hitsounds…" : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
+  const lazerStatus = lazer?.activity && lazer.beatmap
+    ? `Lazer · ${lazer.activity}${lazer.beatmap.id <= 0 ? " (last reported)" : ""} · ${lazer.beatmap.name}`
+    : null;
   const motion = {
     transition: DIALOG_TRANSITION,
     duration: reducedMotion ? 0 : 225,
@@ -337,8 +349,13 @@ export function App() {
               <IconReload className="refresh-spinning" size={13} aria-hidden />
               <span className="activity-label">{activity}</span>
             </div>
-          ) : pending && (!auto || manualSelection) && (
+          ) : pending && (!auto || manualSelection) ? (
             <MapsetSwitchNotice live={Boolean(liveMapset)} name={pending.name} onGo={goToCurrent} />
+          ) : lazerStatus && (
+            <div className="activity-island activity-status" role="status" aria-label="osu!lazer active beatmap" title={lazerStatus}>
+              <IconBroadcast size={13} aria-hidden />
+              <span className="activity-label">{lazerStatus}</span>
+            </div>
           ))}
           tools={!selected && mapsetToolbar}
           canBack={history.index > 0} canForward={history.index + 1 < history.paths.length} writing={applying}
@@ -354,7 +371,6 @@ export function App() {
       <Modal opened={modal === "settings"} centered onClose={() => setModal(null)} title="Settings"
         classNames={{ content: "workbench-modal" }} transitionProps={motion}>
         <Stack gap="md">
-          <Alert title="osu!stable Songs folder">Direct osu!lazer support is planned for investigation.</Alert>
           <div>
             <Text fw={600} size="sm">osu!stable Songs folder</Text>
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{songs ?? localStorage.getItem(SONGS_KEY) ?? "No Songs folder configured."}</Text>
@@ -364,6 +380,13 @@ export function App() {
             disabled={checking || applying} onClick={chooseSongs}>Browse for osu!stable</Button>
           <Switch label="Auto-detect mapset" checked={auto} onChange={(event) => changeAuto(event.currentTarget.checked)}
             description="Follow the Windows osu!stable editor, StreamCompanion or tosu. Otherwise, follow recent saves." />
+          <Stack gap={4}>
+            <Switch label="Show active osu!lazer beatmap" checked={showLazer} onChange={(event) => changeLazer(event.currentTarget.checked)}
+              description={<>Start lazer with <code>OSU_WEBSOCKET_SERVER=1</code> to show its current difficulty.</>} />
+            {showLazer && <Text size="xs" c="dimmed" role="status">
+              {lazer ? "Connected to osu!lazer." : "Waiting for osu!lazer…"}
+            </Text>}
+          </Stack>
           {inTauri && (
             <Button variant="default" size="xs" w="fit-content" onClick={changeFullscreen}>Toggle fullscreen</Button>
           )}

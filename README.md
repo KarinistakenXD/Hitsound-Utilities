@@ -51,7 +51,10 @@ Local mapsets are marked with a desktop icon.
 **Taiko:** lol no, making hitsound for taiko is obviously not… Copying additions can
 change the note colour or size.
 
-**osu!lazer support is TBA.**
+**osu!lazer active beatmap.** Start desktop lazer with `OSU_WEBSOCKET_SERVER=1`, then
+turn on **Show active osu!lazer beatmap** in Settings to see the current difficulty
+in the title bar. Lazer may skip updates when switching between unpublished maps.
+Open an exported mapset folder to run Detection or copy hitsounds for lazer.
 
 ## Inspiration
 
