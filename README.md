@@ -26,7 +26,10 @@ for Apple silicon and Intel). The macOS builds are unsigned.
    storyboarded sounds and missing named samples. Use a timestamp to inspect a finding
    in the osu! editor, or **Resolve this** to open the matching copy preview.
 4. Expand **Sample delay** to find WAV and OGG files with a possible late onset.
-   Click the filename to locate it and confirm the delay by listening.
+   Click a filename to locate it and make your own backup before continuing.
+   Check the samples to resolve or use **Select all** to select every safe cut.
+   Choose **Resolve selected**, review the filenames and confirm after three seconds.
+   WAV keeps its original audio data after the cut. Ogg Vorbis is re-encoded.
 
 Use the title-bar arrows to revisit mapsets in this session. An earlier map stays
 pinned until you return to the current one. **Updates** checks for a newer stable

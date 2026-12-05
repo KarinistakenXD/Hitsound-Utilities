@@ -6,7 +6,7 @@ import type { CopySelection } from "./Copier";
 import { detectionReference, detectionResults, type DetectionRow, hasDetectionTargets, SPARSE_TARGET_PERCENT } from "./detection-results";
 import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
 import { timestamp } from "./format";
-import { SampleDelay } from "./SampleDelay";
+import { SampleDelay, type ResolveSampleDelays } from "./SampleDelay";
 import "./detection.css";
 
 const FINDING_LABEL: Record<DetectionRow["findings"][number]["kind"], string> = {
@@ -23,7 +23,7 @@ const FINDING_LABEL: Record<DetectionRow["findings"][number]["kind"], string> = 
 
 const PAGE_SIZE = 12;
 
-export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenEditor, onResolve, initialReference, readMedia }: {
+export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenEditor, onResolve, initialReference, readMedia, onResolveDelay }: {
   dir?: string;
   active: boolean;
   loaded: { diffs: Difficulty[]; files: string[] };
@@ -32,6 +32,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
   onResolve?: (selection: CopySelection) => void;
   initialReference?: string;
   readMedia?: (name: string) => Promise<ArrayBuffer>;
+  onResolveDelay?: ResolveSampleDelays;
 }) {
   const [referenceFile, setReferenceFile] = useState(initialReference ?? "");
   const reference = useMemo(() => detectionReference(diffs, referenceFile), [diffs, referenceFile]);
@@ -43,7 +44,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
 
   // Ratings can update the difficulty rows without changing the inputs to the audio scan.
   const musicNames = diffs.map(({ map }) =>
-    map.general.get("AudioFilename")?.trim().replaceAll("\\", "/").toLowerCase() ?? "").join("\0");
+    map.general.get("AudioFilename")?.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/, "").toLowerCase() ?? "").join("\0");
   const samples = useMemo(() => {
     const music = new Set(musicNames.split("\0"));
     return files.filter((file) => /\.(wav|ogg)$/i.test(file) && !music.has(file.toLowerCase()));
@@ -51,7 +52,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
 
   return (
     <Stack gap="sm">
-      <SampleDelay dir={dir} files={samples} active={active} readMedia={readMedia} />
+      <SampleDelay dir={dir} files={samples} active={active} busy={busy} readMedia={readMedia} onResolve={onResolveDelay} />
       <Group align="end" gap="sm">
         <DifficultyPicker diffs={diffs} value={reference?.file} disabled={busy} onChange={setReferenceFile} />
         {reference && <Text size="xs" c="dimmed" pb={6}>{difficultyStats(reference)}</Text>}

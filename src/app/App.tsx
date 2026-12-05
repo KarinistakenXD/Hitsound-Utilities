@@ -9,6 +9,7 @@ import {
   resolveLazerLibrary, resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
 import { useLazerFeed } from "./lazer-feed";
+import { dialogMotion } from "./theme";
 import { useMapsetFeed } from "./mapset-feed";
 import { MapsetList } from "./MapsetList";
 import { MapsetSwitchNotice } from "./MapsetSwitchNotice";
@@ -25,12 +26,6 @@ const LAZER_KEY = "showLazerBeatmap";
 const LAZER_FOLDER_KEY = "lazerDataFolder";
 const EDITOR_NOTICE_MS = 2_000;
 const RELOAD_NOTICE_MS = 800;
-const DIALOG_TRANSITION = {
-  in: { opacity: 1, transform: "translateY(0) scale(1)" },
-  out: { opacity: 0, transform: "translateY(8px) scale(.985)" },
-  common: { transformOrigin: "center center" },
-  transitionProperty: "transform, opacity",
-} as const;
 
 export function App() {
   const reducedMotion = useReducedMotion();
@@ -404,7 +399,7 @@ export function App() {
   }
 
   const spinning = checking || checkingMap || applying;
-  const activity = applying ? "Copying hitsounds…" : openingLazer ? "Opening osu!lazer mapset…"
+  const activity = applying ? "Updating hitsounds…" : openingLazer ? "Opening osu!lazer mapset…"
     : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
   const lazerBeatmap = lazer?.beatmap;
   const lazerStatus = lazer?.activity && lazerBeatmap
@@ -419,12 +414,7 @@ export function App() {
   const returnNotice = pending && (!auto || manualSelection) ? pending : null;
   const workspace = lazerInspection ? { lazer: lazerInspection }
     : selected ? { dir: selected.path, revision: selected.revision } : null;
-  const motion = {
-    transition: DIALOG_TRANSITION,
-    duration: reducedMotion ? 0 : 225,
-    exitDuration: reducedMotion ? 0 : 150,
-    timingFunction: "var(--workbench-ease-out)",
-  } as const;
+  const motion = dialogMotion(reducedMotion);
   const mapsetToolbar = (
     <Group gap={0} wrap="nowrap" className="mapset-toolbar" role="group" aria-label="Mapset actions">
       <Tooltip label="Reload mapset">

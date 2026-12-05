@@ -4,13 +4,15 @@ import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, use
 import { modeOf } from "../core/beatmap";
 import { type Difficulty, loadDifficulties } from "../core/mapset";
 import { mapsetWebId } from "../core/mapset-web-id";
-import { type DifficultyWrite, type LazerMapset, readLazerMedia, readMapset, writeDifficulties } from "./backend";
+import { type DifficultyWrite, inTauri, type LazerMapset, readLazerMedia, readMapset, readMapsetMedia, writeDifficulties, writeTrimmedSample } from "./backend";
 import { type CopySelection, Copier } from "./Copier";
 import { Detective } from "./Detective";
 import { MapsetModeIcons } from "./DifficultyLabel";
 import { coverFile, MapsetCover } from "./MapsetCover";
 import { MapsetStatus } from "./MapsetStatus";
 import { MapperLink } from "./MapperLink";
+import { removeSampleDelay } from "./sample-audio";
+import type { SampleDelayResolution } from "./SampleDelay";
 
 type Source = { dir: string; revision: number; lazer?: undefined }
   | { lazer: LazerMapset; dir?: undefined; revision?: undefined };
@@ -116,21 +118,46 @@ export function MapsetWorkspace({
     switchTab("copier");
   }
 
-  async function applyCopy(files: DifficultyWrite[]) {
-    if (!dir) throw new Error("Open an editable mapset folder before copying hitsounds.");
+  async function writeMapset<T>(write: () => Promise<T>, isComplete?: (result: T) => boolean) {
     setWriting(true);
     onWritingChange("writing");
     let status: "finished" | "failed" = "failed";
     try {
-      const backup = await writeDifficulties(dir, files);
-      await reload();
-      await onWritten();
-      status = "finished";
-      return backup;
+      const result = await write();
+      status = isComplete?.(result) === false ? "failed" : "finished";
+      return result;
     } finally {
       setWriting(false);
       onWritingChange(status);
     }
+  }
+
+  async function applyCopy(files: DifficultyWrite[]) {
+    if (!dir) throw new Error("Open an editable mapset folder before copying hitsounds.");
+    return writeMapset(async () => {
+      const backup = await writeDifficulties(dir, files);
+      await reload();
+      await onWritten();
+      return backup;
+    });
+  }
+
+  async function resolveSampleDelays(files: string[]) {
+    if (!dir) throw new Error("Open an editable mapset folder before resolving a sample delay.");
+    return writeMapset(async () => {
+      const result: SampleDelayResolution = { resolved: [], failed: [] };
+      for (const file of files) {
+        try {
+          const original = await readMapsetMedia(dir, file);
+          const replacement = await removeSampleDelay(file, original);
+          await writeTrimmedSample(dir, file, original, replacement);
+          result.resolved.push(file);
+        } catch (error) {
+          result.failed.push({ file, message: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return result;
+    }, ({ failed }) => failed.length === 0);
   }
 
   if (error) {
@@ -227,7 +254,7 @@ export function MapsetWorkspace({
         </Tabs.Panel>
         <Tabs.Panel value="detective" p="sm" className={tab === "detective" ? "panel-enter" : undefined}>
           <Detective dir={dir} active={tab === "detective"} loaded={data} busy={busy}
-            onOpenEditor={onOpenEditor} onResolve={reviewCopy} />
+            onOpenEditor={onOpenEditor} onResolve={reviewCopy} onResolveDelay={inTauri ? resolveSampleDelays : undefined} />
         </Tabs.Panel>
       </Tabs>
     </Stack>

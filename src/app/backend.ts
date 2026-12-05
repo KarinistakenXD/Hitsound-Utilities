@@ -124,6 +124,33 @@ export async function readMapsetMedia(dir: string, name: string): Promise<ArrayB
   return res.arrayBuffer();
 }
 
+export async function decodeVorbis(bytes: ArrayBuffer) {
+  const pcm = await invoke<ArrayBuffer>("decode_vorbis", bytes);
+  const header = new DataView(pcm, 0, 8);
+  const sampleRate = header.getUint32(0, true);
+  const count = header.getUint32(4, true);
+  const frames = (pcm.byteLength - 8) / (4 * count);
+  if ((count !== 1 && count !== 2) || !Number.isInteger(frames)) throw new Error("Invalid decoded Vorbis sample.");
+  const channels = Array.from({ length: count }, (_, i) => new Float32Array(pcm, 8 + i * frames * 4, frames));
+  return { sampleRate, channels };
+}
+
+export const trimVorbis = (bytes: ArrayBuffer, cutFrame: number) =>
+  invoke<ArrayBuffer>("trim_vorbis", bytes, { headers: { "x-hsu-cut-frame": String(cutFrame) } });
+
+export function writeTrimmedSample(dir: string, file: string, original: ArrayBuffer, trimmed: Uint8Array) {
+  const bytes = new Uint8Array(original.byteLength + trimmed.byteLength);
+  bytes.set(new Uint8Array(original));
+  bytes.set(trimmed, original.byteLength);
+  return invoke<void>("write_trimmed_sample", bytes, {
+    headers: {
+      "x-hsu-dir": encodeURIComponent(dir),
+      "x-hsu-file": encodeURIComponent(file),
+      "x-hsu-original-length": String(original.byteLength),
+    },
+  });
+}
+
 export async function revealMapsetFile(dir: string, name?: string) {
   if (!inTauri) throw new Error("Opening the mapset folder is available in the desktop app.");
   await invoke("reveal_mapset_file", { dir, name: name ?? null });

@@ -1,5 +1,21 @@
 import { createTheme, type MantineColorsTuple } from "@mantine/core";
 
+const dialogTransition = {
+  in: { opacity: 1, transform: "translateY(0) scale(1)" },
+  out: { opacity: 0, transform: "translateY(8px) scale(.985)" },
+  common: { transformOrigin: "center center" },
+  transitionProperty: "transform, opacity",
+} as const;
+
+export function dialogMotion(reducedMotion: boolean) {
+  return {
+    transition: dialogTransition,
+    duration: reducedMotion ? 0 : 225,
+    exitDuration: reducedMotion ? 0 : 150,
+    timingFunction: "var(--workbench-ease-out)",
+  } as const;
+}
+
 const graphite: MantineColorsTuple = [
   "#dad4d4",
   "#b8adae",

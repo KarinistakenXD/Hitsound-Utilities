@@ -15,6 +15,8 @@ serde_json = "1"
 semver = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
 tempfile = "3"
+percent-encoding = "2"
+vorbis_rs = { version = "0.5.6", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

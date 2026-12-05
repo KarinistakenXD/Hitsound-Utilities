@@ -12,6 +12,8 @@ use tauri::Manager;
 mod lazer;
 mod mapset_online;
 mod project;
+mod sample_trim;
+mod vorbis;
 
 #[cfg(windows)]
 mod stable_editor;
@@ -395,6 +397,9 @@ fn main() {
             lazer::read_lazer_media,
             read_mapset,
             read_mapset_media,
+            sample_trim::write_trimmed_sample,
+            vorbis::decode_vorbis,
+            vorbis::trim_vorbis,
             reveal_mapset_file,
             write_difficulties
         ])
