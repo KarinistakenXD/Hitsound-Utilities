@@ -37,8 +37,10 @@ uses that osu!stable installation's Songs folder. For song select and gameplay, 
 [StreamCompanion](https://piotrekol.github.io/StreamCompanion/guide/getting-started.html)
 on Windows with its default local web server port (20727), or use
 [tosu](https://github.com/tosuapp/tosu). The reader and Hitsound Utilities need to use
-the same Songs folder. The fallback checks recent saves every 15 seconds. A mapset
-you open manually stays selected until you return to the current mapset.
+the same Songs folder. Before an editor map is detected, the fallback checks recent
+saves every 15 seconds. Closing the editor clears its live indicator and keeps the
+edited mapset open until a new live selection comes in. A mapset you open manually
+stays selected until you return to the current mapset.
 On macOS, you can start with an extracted mapset. For osu!stable under Wine, look for
 `Songs` inside your Wine prefix.
 

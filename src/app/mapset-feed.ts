@@ -42,5 +42,5 @@ export function useMapsetFeed(songs: string | null, feed: MapsetFeed) {
       socket?.close();
     };
   }, [songs, feed]);
-  return live?.songs === songs ? live.name : null;
+  return live?.songs === songs ? live : null;
 }

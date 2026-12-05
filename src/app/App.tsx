@@ -52,6 +52,10 @@ export function App() {
   const [reloadNotice, setReloadNotice] = useState(false);
   const [applying, setApplying] = useState(false);
   const [manualSelection, setManualSelection] = useState(false);
+  const [lastEditorFeeds, setLastEditorFeeds] = useState<{
+    companion: ReturnType<typeof useMapsetFeed>;
+    tosu: ReturnType<typeof useMapsetFeed>;
+  } | null>(null);
   const [editorNoticeUntil, setEditorNoticeUntil] = useState<number | null>(null);
   const [windowError, setWindowError] = useState<string | null>(null);
   const [mapsetNotice, setMapsetNotice] = useState<"new" | "changed" | null>(null);
@@ -65,18 +69,25 @@ export function App() {
   const editorFile = useStableEditor(songs);
   const lazer = useLazerFeed(showLazer);
   const editorMapset = useMemo(() => findEditorMapset(recent, editorFile), [recent, editorFile]);
-  const streamCompanionFolder = useMapsetFeed(navigator.userAgent.includes("Windows") ? songs : null, streamCompanionFeed);
-  const tosuFolder = useMapsetFeed(songs, tosuFeed);
+  const companion = useMapsetFeed(navigator.userAgent.includes("Windows") ? songs : null, streamCompanionFeed);
+  const tosu = useMapsetFeed(songs, tosuFeed);
+  const streamCompanionFolder = companion === lastEditorFeeds?.companion ? null : companion?.name ?? null;
+  const tosuFolder = tosu === lastEditorFeeds?.tosu ? null : tosu?.name ?? null;
   const companionMapset = streamCompanionFolder
     ? recent.find(({ name }) => name.toLowerCase() === streamCompanionFolder.toLowerCase())
     : undefined;
   const tosuMapset = recent.find(({ name }) => name === tosuFolder);
-  const liveMapset = editorMapset ?? companionMapset ?? tosuMapset ?? null;
-  const currentMapset = liveMapset ?? latestSaved;
+  const liveMapset = editorFile ? editorMapset : companionMapset ?? tosuMapset ?? null;
+  const currentMapset = liveMapset ?? (editorFile || lastEditorFeeds ? null : latestSaved);
   const currentPath = currentMapset?.path ?? null;
-  const missingLiveMapset = (editorMapset ? null : editorFile)
-    ?? (companionMapset ? null : streamCompanionFolder)
-    ?? (tosuMapset ? null : tosuFolder);
+  const missingLiveMapset = editorFile
+    ? editorMapset ? null : editorFile
+    : (companionMapset ? null : streamCompanionFolder) ?? (tosuMapset ? null : tosuFolder);
+
+  useEffect(() => {
+    // After editing, wait for a fresh live selection. Existing reports and save dates can be stale.
+    if (editorFile) setLastEditorFeeds({ companion, tosu });
+  }, [editorFile, companion, tosu]);
 
   const configureSongs = useCallback(async (path: string | null, restoring = false) => {
     if (!path) {
@@ -99,6 +110,7 @@ export function App() {
         initialError = `Could not scan Songs. Retrying in the background. ${String(error)}`;
         return configured.current === valid ? observed.current : [];
       });
+      if (configured.current !== valid) setLastEditorFeeds(null);
       configured.current = valid;
       observed.current = list;
       lastCurrentPath.current = list[0]?.path ?? null;
@@ -379,7 +391,7 @@ export function App() {
           <Button size="xs" w="fit-content" variant="default" leftSection={<IconFolderOpen size={16} />}
             disabled={checking || applying} onClick={chooseSongs}>Browse for osu!stable</Button>
           <Switch label="Auto-detect mapset" checked={auto} onChange={(event) => changeAuto(event.currentTarget.checked)}
-            description="Follow the Windows osu!stable editor, StreamCompanion or tosu. Otherwise, follow recent saves." />
+            description="Follow the Windows osu!stable editor, StreamCompanion or tosu. Recent saves can guide selection until an editor map is detected." />
           <Stack gap={4}>
             <Switch label="Show active osu!lazer beatmap" checked={showLazer} onChange={(event) => changeLazer(event.currentTarget.checked)}
               description={<>Start lazer with <code>OSU_WEBSOCKET_SERVER=1</code> to show its current difficulty.</>} />
