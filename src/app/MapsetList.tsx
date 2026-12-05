@@ -1,8 +1,8 @@
-import { Button, Group, NavLink, ScrollArea, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Group, NavLink, ScrollArea, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
 import { IconFolderOpen, IconSearch } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Mode, modeOf, parseBeatmap } from "../core/beatmap";
-import { type MapsetFolder, mapsetHeaders } from "./backend";
+import { inTauri, type LazerCatalog, type LazerCatalogMapset, listLazerMapsets, type MapsetFolder, mapsetHeaders, readLazerCover } from "./backend";
 import { MapsetModeIcons, MODE_INFO, RulesetIcon } from "./DifficultyLabel";
 import { ago } from "./format";
 import { MapperLink } from "./MapperLink";
@@ -12,17 +12,23 @@ import "./mapset-picker.css";
 interface Props {
   open: boolean;
   songs: string | null;
+  lazerFolder: string | null;
   mapsets: MapsetFolder[];
   current: MapsetFolder | null;
   live: boolean;
   selected: string | null;
+  selectedLazer: string | null;
   error: string | null;
   busy: boolean;
+  openingLazer: boolean;
   onSelect: (path: string) => void;
+  onSelectLazer: (id: string) => void;
   onOpenFolder: () => void;
 }
 
 const PAGE_SIZE = 48;
+type SourceFilter = "all" | "stable" | "lazer";
+type MapsetPreview = ReturnType<typeof preview> | (LazerCatalogMapset & { source: "lazer"; image?: string });
 
 function normalized(value: string) {
   return value.normalize("NFKC").toLowerCase();
@@ -49,6 +55,7 @@ function preview(mapset: MapsetFolder) {
     }
   }
   return {
+    source: "stable" as const,
     path: mapset.path,
     saved: mapset.saved,
     title: title ?? mapset.name,
@@ -64,12 +71,19 @@ function readHeader(text: string) {
   return parseBeatmap(text.split(/\r?\n\[(?:TimingPoints|HitObjects)\]/i, 1)[0]!);
 }
 
-export function MapsetList({ open, songs, mapsets, current, live, selected, error, busy, onSelect, onOpenFolder }: Props) {
+export function MapsetList({
+  open, songs, lazerFolder, mapsets, current, live, selected, selectedLazer, error, busy, openingLazer,
+  onSelect, onSelectLazer, onOpenFolder,
+}: Props) {
   const catalogCache = useRef(new Map<string, ReturnType<typeof preview>>());
   const [catalog, setCatalog] = useState(catalogCache.current);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [lazerCatalog, setLazerCatalog] = useState<LazerCatalog | null>(null);
+  const [lazerError, setLazerError] = useState<string | null>(null);
+  const [loadingLazer, setLoadingLazer] = useState(false);
   const [query, setQuery] = useState("");
+  const [source, setSource] = useState<SourceFilter>("all");
   const [filters, setFilters] = useState<Mode[]>([]);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const viewport = useRef<HTMLDivElement>(null);
@@ -82,6 +96,7 @@ export function MapsetList({ open, songs, mapsets, current, live, selected, erro
   useEffect(() => {
     if (!open) return;
     setQuery("");
+    setSource("all");
     setFilters([]);
     setLimit(PAGE_SIZE);
     if (viewport.current) viewport.current.scrollTop = 0;
@@ -125,13 +140,41 @@ export function MapsetList({ open, songs, mapsets, current, live, selected, erro
     return () => { mounted = false; };
   }, [open, songs, folderPaths]);
 
-  const entries = useMemo(() => mapsets.map((mapset) =>
+  useEffect(() => {
+    setLazerCatalog(null);
+    setLazerError(null);
+    setLoadingLazer(Boolean(open && lazerFolder));
+    if (!open || !lazerFolder) return;
+    let mounted = true;
+    void listLazerMapsets(lazerFolder).then(
+      (result) => { if (mounted) setLazerCatalog(result); },
+      (error) => { if (mounted) setLazerError(String(error)); },
+    ).finally(() => { if (mounted) setLoadingLazer(false); });
+    return () => { mounted = false; };
+  }, [open, lazerFolder]);
+
+  const stableEntries = useMemo(() => mapsets.map((mapset) =>
     catalog.get(mapset.path) ?? preview(mapset)), [mapsets, catalog]);
-  const pinned = current && (entries.find(({ path }) => path === current.path) ?? preview(current));
+  const lazerEntries = useMemo(() => (lazerCatalog?.mapsets ?? []).map((mapset) => ({
+    ...mapset,
+    source: "lazer" as const,
+    image: mapset.coverHash ? mapset.id : undefined,
+    search: normalized(mapset.search),
+  })), [lazerCatalog]);
+  const allEntries = useMemo(() => [...stableEntries, ...lazerEntries].sort((a, b) => b.saved - a.saved), [stableEntries, lazerEntries]);
+  const loadLazerCover = useMemo(() => lazerCatalog
+    ? (id: string) => readLazerCover(lazerCatalog.session, id)
+    : undefined, [lazerCatalog]);
+  const entries = source === "all" ? allEntries : source === "lazer" ? lazerEntries : stableEntries;
+  const pinned = source !== "lazer" && current
+    && (stableEntries.find(({ path }) => path === current.path) ?? preview(current));
   const terms = normalized(query).trim().split(/\s+/).filter(Boolean);
-  const matches = entries.filter(({ path, search, modes }) =>
-    path !== current?.path && terms.every((term) => search.includes(term))
-      && (!filters.length || filters.some((mode) => modes.includes(mode))));
+  const matches = entries.filter((entry) =>
+    (entry.source === "lazer" || entry.path !== current?.path) && terms.every((term) => entry.search.includes(term))
+      && (!filters.length || filters.some((mode) => entry.modes.includes(mode))));
+  const indexing = (source !== "lazer" && loading) || (source !== "stable" && loadingLazer);
+  const indexError = (source !== "stable" && lazerError) || (source !== "lazer" && catalogError);
+  const status = openingLazer ? "Opening lazer mapset…" : indexing ? "Indexing mapsets…" : indexError;
 
   function resetResults() {
     setLimit(PAGE_SIZE);
@@ -143,42 +186,54 @@ export function MapsetList({ open, songs, mapsets, current, live, selected, erro
       <TextInput type="search" placeholder="Search mapsets" aria-label="Search mapsets" data-autofocus
         leftSection={<IconSearch size={16} aria-hidden />} value={query}
         onChange={(event) => { setQuery(event.currentTarget.value); resetResults(); }} />
-      <Group gap={5} role="group" aria-label="Filter by mode">
-        {MODE_INFO.map(({ mode, name }) => (
-          <button type="button" key={mode} className="mapset-mode-filter" aria-label={name}
-            aria-pressed={filters.includes(mode)} title={name}
-            onClick={() => {
-              setFilters((previous) => previous.includes(mode) ? previous.filter((value) => value !== mode) : [...previous, mode]);
-              resetResults();
-            }}>
-            <RulesetIcon mode={mode} />
-          </button>
-        ))}
+      <Group gap="xs" justify="space-between">
+        <SegmentedControl<SourceFilter> size="xs" aria-label="Mapset source" value={source}
+          data={[{ value: "all", label: "All" }, { value: "stable", label: "Stable" }, { value: "lazer", label: "Lazer" }]}
+          onChange={(value) => { setSource(value); resetResults(); }} />
+        <Group gap={5} role="group" aria-label="Filter by mode">
+          {MODE_INFO.map(({ mode, name }) => (
+            <button type="button" key={mode} className="mapset-mode-filter" aria-label={name}
+              aria-pressed={filters.includes(mode)} title={name}
+              onClick={() => {
+                setFilters((previous) => previous.includes(mode) ? previous.filter((value) => value !== mode) : [...previous, mode]);
+                resetResults();
+              }}>
+              <RulesetIcon mode={mode} />
+            </button>
+          ))}
+        </Group>
       </Group>
       {error && <Text size="sm" c="red.3" role="alert">{error}</Text>}
       {pinned && (
         <Stack gap={4}>
           <Text size="xs" className="mapset-current-label">{live ? "Current mapset" : "Latest saved mapset"}</Text>
-          <MapsetCard mapset={pinned} active={pinned.path === selected} pinned busy={busy} onSelect={onSelect} />
+          <MapsetCard mapset={pinned} active={pinned.path === selected} pinned busy={busy}
+            showSource={source === "all"} onSelect={() => onSelect(pinned.path)} />
         </Stack>
       )}
       <Group gap="xs" justify="space-between" wrap="nowrap">
-        <Text size="xs" c="dimmed" className="mapset-results-label">All mapsets</Text>
-        {(loading || catalogError) && <Text size="xs" c="dimmed" role="status">
-          {loading ? "Indexing titles and modes…" : catalogError}
-        </Text>}
+        <Text size="xs" c="dimmed" className="mapset-results-label">
+          {source === "all" ? "All mapsets" : source === "stable" ? "Stable mapsets" : "Lazer mapsets"}
+        </Text>
+        {status && <Text size="xs" c="dimmed" role="status">{status}</Text>}
       </Group>
       <ScrollArea className="mapset-picker-results" type="auto" scrollbars="y" scrollbarSize={8} viewportRef={viewport}>
         <Stack gap={5} pr={8}>
-          {matches.slice(0, limit).map((mapset) => (
-            <MapsetCard key={mapset.path} mapset={mapset} active={mapset.path === selected} busy={busy} onSelect={onSelect} />
+          {matches.slice(0, limit).map((mapset) => mapset.source === "lazer" ? (
+            <MapsetCard key={`lazer-${mapset.id}`} mapset={mapset} active={mapset.id === selectedLazer} busy={busy}
+              showSource={source === "all"} readMedia={loadLazerCover} onSelect={() => onSelectLazer(mapset.id)} />
+          ) : (
+            <MapsetCard key={mapset.path} mapset={mapset} active={mapset.path === selected} busy={busy}
+              showSource={source === "all"} onSelect={() => onSelect(mapset.path)} />
           ))}
           {matches.length > limit && (
             <Button variant="subtle" size="xs" onClick={() => setLimit((count) => count + PAGE_SIZE)}>Show more mapsets</Button>
           )}
           {!matches.length && (
             <Text size="sm" c="dimmed" py={5} role="status">
-              {loading ? "Indexing mapsets…" : query || filters.length ? "No mapsets match." : "No other mapsets found."}
+              {indexing ? "Looking for mapsets…" : source === "lazer" && !lazerFolder
+                ? inTauri ? "Find the osu!lazer data folder in Settings." : "Browse your lazer library in the desktop app."
+                : query || filters.length ? "No mapsets match." : "No other mapsets found."}
             </Text>
           )}
         </Stack>
@@ -191,13 +246,18 @@ export function MapsetList({ open, songs, mapsets, current, live, selected, erro
   );
 }
 
-function MapsetCard({ mapset: { title, artist, mapper, modes, path, saved, image }, active, pinned, busy, onSelect }: {
-  mapset: ReturnType<typeof preview>;
+function MapsetCard({ mapset, active, pinned, busy, showSource, readMedia, onSelect }: {
+  mapset: MapsetPreview;
   active: boolean;
   pinned?: boolean;
   busy: boolean;
-  onSelect: (path: string) => void;
+  showSource: boolean;
+  readMedia?: (id: string) => Promise<ArrayBuffer>;
+  onSelect: () => void;
 }) {
+  const { title, artist, mapper, modes, saved, image, source } = mapset;
+  const detail = artist || ago(saved);
+  const sourceName = source === "stable" ? "Stable" : "Lazer";
   const card = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -214,13 +274,14 @@ function MapsetCard({ mapset: { title, artist, mapper, modes, path, saved, image
 
   return (
     <div ref={card} className="mapset-choice" data-current={pinned || undefined} data-selected={active || undefined}>
-      <MapsetCover dir={path} name={visible ? image : undefined} revision={saved} />
+      <MapsetCover dir={mapset.source === "stable" ? mapset.path : undefined}
+        name={visible ? image : undefined} revision={saved} readMedia={readMedia} />
       <NavLink component="button" type="button" active={active} disabled={busy} noWrap className="mapset-choice-button"
         aria-current={active ? "true" : undefined}
         label={<Group gap={7} wrap="nowrap"><Text size="sm" fw={600} truncate>{title}</Text><MapsetModeIcons modes={modes} /></Group>}
-        description={artist || ago(saved)}
-        onClick={() => onSelect(path)} />
-      <MapperLink name={mapper} />
+        description={showSource ? `${detail} · ${sourceName}` : detail}
+        onClick={onSelect} />
+      <MapperLink name={mapper ?? undefined} />
     </div>
   );
 }

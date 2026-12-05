@@ -16,9 +16,9 @@ for Apple silicon and Intel). The macOS builds are unsigned.
 
 ## Using it
 
-1. In **Mapsets**, search your Songs folder by title, artist or mapper, or filter by game mode.
-   Set your Songs folder in **Settings**. Use **Browse mapset folder** for an extracted or
-   standalone mapset.
+1. In **Mapsets**, search by title, artist or mapper, or filter by game mode.
+   **All** searches both libraries. Choose **Stable** or **Lazer** to show one library.
+   Set your Songs folder in **Settings**. Use **Browse mapset folder** for an extracted or standalone mapset.
 2. In **Copy Hitsound**, pick a reference and the targets, review the preview, then apply.
    Targets need the same mode and matching timing. The app backs up the files it replaces.
    The **Keysound** switch puts leftover mania samples in the storyboard.
@@ -57,9 +57,8 @@ change the note colour or size.
 turn on **Show active osu!lazer beatmap** in Settings. Click the difficulty in the
 title bar to open its local mapset in read-only **Detection**. The app finds the
 lazer data folder at startup. In Settings, use **Find osu!lazer** to look again
-or choose a custom data folder. For unpublished maps or multiple
-local copies of the same difficulty, open the desired mapset in lazer and use
-**File → Edit externally**, then open that folder through **Mapsets**.
+or choose a custom data folder. You can also open any saved local lazer set in
+read-only **Detection** through **Mapsets**, including drafts and distinct copies.
 
 ## Inspiration
 

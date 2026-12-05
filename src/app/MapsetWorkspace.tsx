@@ -180,7 +180,7 @@ export function MapsetWorkspace({
           </Button>
         </Group>
         <Stack p="sm">
-          <Detective active loaded={data} busy={busy} initialReference={lazer.reference} readMedia={readMedia} />
+          <Detective active loaded={data} busy={busy} initialReference={lazer.reference ?? undefined} readMedia={readMedia} />
         </Stack>
       </Stack>
     );

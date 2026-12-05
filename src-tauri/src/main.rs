@@ -370,6 +370,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(lazer::Inspection::default())
+        .manage(lazer::Catalog::default())
         .setup(|_app| {
             #[cfg(windows)]
             if let Some(window) = _app.get_webview_window("main") {
@@ -388,7 +389,9 @@ fn main() {
             project::open_mapper_profile,
             active_editor_file,
             lazer::resolve_lazer_library,
+            lazer::list_lazer_mapsets,
             lazer::open_lazer_mapset,
+            lazer::read_lazer_cover,
             lazer::read_lazer_media,
             read_mapset,
             read_mapset_media,

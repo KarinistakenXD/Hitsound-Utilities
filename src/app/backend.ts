@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { Mode } from "../core/beatmap";
 
 export interface MapsetFolder {
   name: string;
@@ -20,9 +21,28 @@ export interface MapsetFiles {
 }
 
 export interface LazerMapset extends MapsetFiles {
+  id: string;
   session: number;
-  reference: string;
+  reference: string | null;
 }
+
+export interface LazerCatalogMapset {
+  id: string;
+  title: string;
+  artist: string;
+  mapper: string | null;
+  saved: number;
+  modes: Mode[];
+  search: string;
+  coverHash: string | null;
+}
+
+export interface LazerCatalog {
+  session: number;
+  mapsets: LazerCatalogMapset[];
+}
+
+export type LazerMapsetRequest = { localId: string } | { beatmapId: number; setId: number };
 
 export interface DifficultyWrite {
   name: string;
@@ -58,8 +78,14 @@ export const readMapset = (dir: string) => call<MapsetFiles>("read_mapset", { di
 export const resolveLazerLibrary = (folder: string | null) =>
   invoke<string>("resolve_lazer_library", { folder });
 
-export const openLazerMapset = (folder: string | null, beatmapId: number, setId: number) =>
-  invoke<LazerMapset>("open_lazer_mapset", { folder, beatmapId, setId });
+export const listLazerMapsets = (folder: string) =>
+  invoke<LazerCatalog>("list_lazer_mapsets", { folder });
+
+export const openLazerMapset = (folder: string | null, selection: LazerMapsetRequest) =>
+  invoke<LazerMapset>("open_lazer_mapset", { folder, ...selection });
+
+export const readLazerCover = (session: number, id: string) =>
+  invoke<ArrayBuffer>("read_lazer_cover", { session, id });
 
 export const readLazerMedia = (session: number, name: string) =>
   invoke<ArrayBuffer>("read_lazer_media", { session, name });

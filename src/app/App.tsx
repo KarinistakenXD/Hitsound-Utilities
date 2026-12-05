@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
-  defaultSongsFolder, inTauri, type LazerMapset, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
+  defaultSongsFolder, inTauri, type LazerMapset, type LazerMapsetRequest, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
   resolveLazerLibrary, resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
 import { useLazerFeed } from "./lazer-feed";
@@ -355,16 +355,24 @@ export function App() {
     if (await refreshLazerLibrary(null)) changeLazerFolder(null);
   }
 
-  async function inspectLazer(beatmapId: number, setId: number) {
+  async function inspectLazer(selection: LazerMapsetRequest) {
     if (openingLazer || writeBusy.current) return;
     const request = ++lazerRequest.current;
+    const fromPicker = "localId" in selection;
     setOpeningLazer(true);
     setLazerError(null);
+    if (fromPicker) setPickerError(null);
     try {
-      const mapset = await openLazerMapset(lazerFolder, beatmapId, setId);
-      if (request === lazerRequest.current) setLazerInspection(mapset);
+      const mapset = await openLazerMapset(fromPicker ? lazerLibrary.path : lazerFolder, selection);
+      if (request === lazerRequest.current) {
+        setLazerInspection(mapset);
+        if (fromPicker) setModal(null);
+      }
     } catch (error) {
-      if (request === lazerRequest.current) setLazerError(String(error));
+      if (request === lazerRequest.current) {
+        if (fromPicker) setPickerError(String(error));
+        else setLazerError(String(error));
+      }
     } finally {
       if (request === lazerRequest.current) setOpeningLazer(false);
     }
@@ -407,7 +415,7 @@ export function App() {
   const canInspectLazer = inTauri && Boolean(lazerStatus) && beatmapId > 0 && setId > 0;
   const lazerSetup = !songs && inTauri && (showLazer || lazerLibrary.path !== null);
   const inspectLabel = "Open current osu!lazer mapset in Detection";
-  const inspectCurrent = () => { void inspectLazer(beatmapId, setId); };
+  const inspectCurrent = () => { void inspectLazer({ beatmapId, setId }); };
   const returnNotice = pending && (!auto || manualSelection) ? pending : null;
   const workspace = lazerInspection ? { lazer: lazerInspection }
     : selected ? { dir: selected.path, revision: selected.revision } : null;
@@ -518,15 +526,18 @@ export function App() {
       </Modal>
 
       <Modal opened={modal === "mapsets"} keepMounted centered size={520} onClose={() => setModal(null)} title="Select a mapset"
-        closeButtonProps={{ "aria-label": "Close mapset picker" }}
+        closeOnEscape={!openingLazer} closeOnClickOutside={!openingLazer}
+        closeButtonProps={{ "aria-label": "Close mapset picker", disabled: openingLazer }}
         classNames={{ content: "workbench-modal mapset-picker-modal" }}
         overlayProps={{ backgroundOpacity: 0.22 }} transitionProps={{
           ...motion, enterDelay: reducedMotion ? 0 : 150, duration: reducedMotion ? 0 : 320,
           exitDuration: reducedMotion ? 0 : 185,
         }}>
-        <MapsetList open={modal === "mapsets"} songs={songs} mapsets={recent} current={currentMapset} live={Boolean(liveMapset)}
-          selected={selected?.path ?? null} error={pickerError} busy={applying}
-          onSelect={selectMapset} onOpenFolder={chooseMapset} />
+        <MapsetList open={modal === "mapsets"} songs={songs} lazerFolder={lazerLibrary.path}
+          mapsets={recent} current={currentMapset} live={Boolean(liveMapset)}
+          selected={lazerInspection ? null : selected?.path ?? null} selectedLazer={lazerInspection?.id ?? null}
+          error={pickerError} busy={applying || openingLazer} openingLazer={openingLazer}
+          onSelect={selectMapset} onSelectLazer={(localId) => { void inspectLazer({ localId }); }} onOpenFolder={chooseMapset} />
       </Modal>
 
       <AppShell.Main className="workbench-main" data-picker-open={modal === "mapsets" || undefined}>
@@ -558,9 +569,8 @@ export function App() {
             <Stack align="center" gap="xs">
               <Text c="dimmed">{songs
                 ? checking ? "Scanning Songs…" : scanError ? "The mapset list will retry automatically." : "No mapsets found in this Songs folder."
-                : lazerSetup ? showLazer
-                  ? "Open the current osu!lazer difficulty from the title bar."
-                  : "osu!lazer library found. Enable the active beatmap in Settings."
+                : lazerLibrary.path ? "osu!lazer library found. Search for a beatmap in Mapsets."
+                  : lazerSetup ? "Open the current osu!lazer difficulty from the title bar."
                   : "Choose your osu!stable Songs folder to start."}</Text>
               <Button variant="light" onClick={() => setModal("settings")}>
                 {lazerSetup ? "osu!lazer settings" : "Songs folder settings"}

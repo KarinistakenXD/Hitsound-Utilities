@@ -1,4 +1,5 @@
 use super::{is_mapset_media, read_mapset_bytes, Mapset, TextFile};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -9,26 +10,31 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
-pub(super) struct Inspection(Mutex<InspectionMedia>);
+pub(super) struct Inspection(Mutex<LazerMedia>);
 
 #[derive(Default)]
-struct InspectionMedia {
+pub(super) struct Catalog(Mutex<LazerMedia>);
+
+#[derive(Default)]
+struct LazerMedia {
     session: u32,
     store: PathBuf,
     files: BTreeMap<String, String>,
 }
 
 struct LoadedMapset {
+    id: String,
     store: PathBuf,
     files: BTreeMap<String, String>,
     data: Mapset,
-    reference: String,
+    reference: Option<String>,
 }
 
 #[derive(Serialize)]
 pub(super) struct LazerMapset {
+    id: String,
     session: u32,
-    reference: String,
+    reference: Option<String>,
     #[serde(flatten)]
     data: Mapset,
 }
@@ -36,7 +42,8 @@ pub(super) struct LazerMapset {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
-    reference_hash: String,
+    id: String,
+    reference_hash: Option<String>,
     difficulty_hashes: BTreeSet<String>,
     files: Vec<NamedBlob>,
 }
@@ -45,6 +52,25 @@ struct Manifest {
 struct NamedBlob {
     name: String,
     hash: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct LazerCatalog {
+    session: u32,
+    mapsets: Vec<CatalogMapset>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogMapset {
+    id: String,
+    title: String,
+    artist: String,
+    mapper: Option<String>,
+    saved: i64,
+    modes: Vec<u8>,
+    search: String,
+    cover_hash: Option<String>,
 }
 
 #[tauri::command]
@@ -57,28 +83,74 @@ pub(super) async fn resolve_lazer_library(app: AppHandle, folder: Option<String>
 }
 
 #[tauri::command]
+pub(super) async fn list_lazer_mapsets(
+    app: AppHandle,
+    catalog: State<'_, Catalog>,
+    folder: String,
+) -> Result<LazerCatalog, String> {
+    let session = set_media(&catalog.0, PathBuf::new(), BTreeMap::new())?;
+    let (store, mapsets) = tauri::async_runtime::spawn_blocking(move || {
+        let root = find_library(&app, Some(folder))?;
+        let mapsets: Vec<CatalogMapset> = read_catalog(&root, &["list"])?;
+        let store = root.join("files").canonicalize().map_err(|error| error.to_string())?;
+        Ok::<_, String>((store, mapsets))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let covers = mapsets.iter().filter_map(|row| {
+        row.cover_hash.as_ref().map(|hash| (row.id.clone(), hash.clone()))
+    }).collect();
+    let mut current = catalog.0.lock().map_err(|error| error.to_string())?;
+    if current.session != session {
+        return Err("A newer lazer catalog request replaced this one.".into());
+    }
+    current.store = store;
+    current.files = covers;
+    Ok(LazerCatalog { session, mapsets })
+}
+
+#[tauri::command]
 pub(super) async fn open_lazer_mapset(
     app: AppHandle,
     inspection: State<'_, Inspection>,
     folder: Option<String>,
-    beatmap_id: i32,
-    set_id: i32,
+    beatmap_id: Option<i32>,
+    set_id: Option<i32>,
+    local_id: Option<String>,
 ) -> Result<LazerMapset, String> {
-    if beatmap_id <= 0 || set_id <= 0 {
-        return Err("Lazer needs to report a submitted difficulty before it can be opened here.".into());
-    }
-    let LoadedMapset { store, files, data, reference } = tauri::async_runtime::spawn_blocking(move || {
+    let args = match (local_id, beatmap_id, set_id) {
+        (Some(id), None, None) => ["local".to_owned(), id],
+        (None, Some(beatmap_id), Some(set_id)) if beatmap_id > 0 && set_id > 0 => {
+            [beatmap_id.to_string(), set_id.to_string()]
+        }
+        _ => return Err("Select a local lazer mapset or a submitted difficulty.".into()),
+    };
+    let LoadedMapset { id, store, files, data, reference } = tauri::async_runtime::spawn_blocking(move || {
         let root = find_library(&app, folder)?;
-        let manifest = read_manifest(&root, beatmap_id, set_id)?;
+        let manifest = read_catalog(&root, &args)?;
         load_mapset(&root, manifest)
     })
     .await
     .map_err(|error| error.to_string())??;
 
-    let mut current = inspection.0.lock().map_err(|error| error.to_string())?;
+    let session = set_media(&inspection.0, store, files)?;
+    Ok(LazerMapset { id, session, reference, data })
+}
+
+fn set_media(media: &Mutex<LazerMedia>, store: PathBuf, files: BTreeMap<String, String>) -> Result<u32, String> {
+    let mut current = media.lock().map_err(|error| error.to_string())?;
     let session = current.session.wrapping_add(1);
-    *current = InspectionMedia { session, store, files };
-    Ok(LazerMapset { session, reference, data })
+    *current = LazerMedia { session, store, files };
+    Ok(session)
+}
+
+#[tauri::command]
+pub(super) async fn read_lazer_cover(
+    catalog: State<'_, Catalog>,
+    session: u32,
+    id: String,
+) -> Result<tauri::ipc::Response, String> {
+    read_lazer_blob(&catalog.0, session, &id).await
 }
 
 #[tauri::command]
@@ -90,10 +162,14 @@ pub(super) async fn read_lazer_media(
     if !is_mapset_media(&name) {
         return Err("Choose an image or sample from the inspected mapset.".into());
     }
+    read_lazer_blob(&inspection.0, session, &name).await
+}
+
+async fn read_lazer_blob(media: &Mutex<LazerMedia>, session: u32, name: &str) -> Result<tauri::ipc::Response, String> {
     let (store, hash) = {
-        let current = inspection.0.lock().map_err(|error| error.to_string())?;
-        let hash = current.files.get(&name).filter(|_| current.session == session)
-            .ok_or("This file is no longer part of the inspected mapset.")?;
+        let current = media.lock().map_err(|error| error.to_string())?;
+        let hash = current.files.get(name).filter(|_| current.session == session)
+            .ok_or("This file is no longer part of the loaded lazer data.")?;
         (current.store.clone(), hash.clone())
     };
     tauri::async_runtime::spawn_blocking(move || {
@@ -142,7 +218,7 @@ fn find_library(app: &AppHandle, folder: Option<String>) -> Result<PathBuf, Stri
     libraries.pop_first().ok_or_else(|| "Choose your osu!lazer data folder in Settings.".into())
 }
 
-fn read_manifest(root: &Path, beatmap_id: i32, set_id: i32) -> Result<Manifest, String> {
+fn read_catalog<T: DeserializeOwned>(root: &Path, args: &[impl AsRef<std::ffi::OsStr>]) -> Result<T, String> {
     let reader = std::env::current_exe().map_err(|error| error.to_string())?
         .with_file_name(format!("lazer-reader{}", std::env::consts::EXE_SUFFIX));
     if !reader.is_file() {
@@ -152,7 +228,7 @@ fn read_manifest(root: &Path, beatmap_id: i32, set_id: i32) -> Result<Manifest, 
     let snapshot = temp.path().join("client.realm");
     copy_catalog(&root.join("client.realm"), &snapshot)?;
     let mut command = Command::new(reader);
-    command.arg(&snapshot).arg(beatmap_id.to_string()).arg(set_id.to_string()).stdin(Stdio::null());
+    command.arg(&snapshot).args(args).stdin(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -167,7 +243,7 @@ fn read_manifest(root: &Path, beatmap_id: i32, set_id: i32) -> Result<Manifest, 
             error.trim().to_owned()
         });
     }
-    serde_json::from_slice(&output.stdout).map_err(|_| "The lazer reader returned an invalid mapset manifest.".into())
+    serde_json::from_slice(&output.stdout).map_err(|_| "The lazer reader returned invalid data.".into())
 }
 
 fn copy_catalog(source: &Path, snapshot: &Path) -> Result<(), String> {
@@ -212,18 +288,20 @@ fn load_mapset(root: &Path, manifest: Manifest) -> Result<LoadedMapset, String> 
         }
         if name.to_ascii_lowercase().ends_with(".osu") && remaining.remove(&file.hash) {
             let text = String::from_utf8(read_mapset_bytes(&path)?).map_err(|_| format!("{name} is not UTF-8"))?;
-            if file.hash == manifest.reference_hash {
+            if manifest.reference_hash.as_deref() == Some(file.hash.as_str()) {
                 reference = Some(name.clone());
             }
             osu.push(TextFile { name, text });
         }
     }
-    let reference = reference.ok_or("The selected difficulty is missing from lazer’s file storage.")?;
+    if manifest.reference_hash.is_some() && reference.is_none() {
+        return Err("The selected difficulty is missing from lazer’s file storage.".into());
+    }
     if !remaining.is_empty() {
         return Err("A difficulty is missing from lazer’s file storage.".into());
     }
     let data = Mapset { files: files.keys().cloned().collect(), osu };
-    Ok(LoadedMapset { store, files, data, reference })
+    Ok(LoadedMapset { id: manifest.id, store, files, data, reference })
 }
 
 #[cfg(test)]
@@ -246,7 +324,8 @@ mod tests {
         write_blob(library.path(), &sample, b"sample");
         write_blob(library.path(), &older_chart, b"previous version");
         let manifest = Manifest {
-            reference_hash: chart.clone(),
+            id: "test-mapset".into(),
+            reference_hash: Some(chart.clone()),
             difficulty_hashes: BTreeSet::from([chart.clone()]),
             files: [
                 ("明るい [Hard].osu", chart),
@@ -257,11 +336,29 @@ mod tests {
             ].into_iter().map(|(name, hash)| NamedBlob { name: name.into(), hash }).collect(),
         };
         let loaded = load_mapset(library.path(), manifest).unwrap();
-        assert_eq!(loaded.reference, "明るい [Hard].osu");
+        assert_eq!(loaded.reference.as_deref(), Some("明るい [Hard].osu"));
         assert_eq!(loaded.data.osu.len(), 1);
-        assert_eq!(loaded.data.osu[0].name, loaded.reference);
+        assert_eq!(loaded.data.osu[0].name, "明るい [Hard].osu");
         assert_eq!(loaded.data.osu[0].text, "osu file format v14");
         assert_eq!(loaded.data.files, ["old.osu", "samples/clap.wav", "明るい [Hard].osu"]);
+    }
+
+    #[test]
+    fn loads_a_local_mapset_without_a_live_reference() {
+        let library = tempfile::tempdir().unwrap();
+        let chart = "a".repeat(64);
+        write_blob(library.path(), &chart, b"osu file format v14");
+        let manifest = Manifest {
+            id: "local-set".into(),
+            reference_hash: None,
+            difficulty_hashes: BTreeSet::from([chart.clone()]),
+            files: vec![NamedBlob { name: "Draft.osu".into(), hash: chart }],
+        };
+
+        let loaded = load_mapset(library.path(), manifest).unwrap();
+        assert_eq!(loaded.id, "local-set");
+        assert_eq!(loaded.reference, None);
+        assert_eq!(loaded.data.osu[0].name, "Draft.osu");
     }
 
     #[test]
@@ -270,7 +367,8 @@ mod tests {
         fs::create_dir(library.path().join("files")).unwrap();
         let chart = "a".repeat(64);
         let manifest = Manifest {
-            reference_hash: chart.clone(),
+            id: "test-mapset".into(),
+            reference_hash: Some(chart.clone()),
             difficulty_hashes: BTreeSet::from([chart.clone()]),
             files: vec![NamedBlob { name: "Hard.osu".into(), hash: chart }],
         };
