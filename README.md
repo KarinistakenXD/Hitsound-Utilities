@@ -54,9 +54,11 @@ Local mapsets are marked with a desktop icon.
 change the note colour or size.
 
 **osu!lazer active beatmap.** Start desktop lazer with `OSU_WEBSOCKET_SERVER=1`, then
-turn on **Show active osu!lazer beatmap** in Settings to see the current difficulty
-in the title bar. Lazer may skip updates when switching between unpublished maps.
-Open an exported mapset folder to run Detection or copy hitsounds for lazer.
+turn on **Show active osu!lazer beatmap** in Settings. Click the difficulty in the
+title bar to open its local mapset in read-only **Detection**. If your data folder
+is in a custom location, select it in Settings. For unpublished maps or multiple
+local copies of the same difficulty, open the desired mapset in lazer and use
+**File → Edit externally**, then open that folder through **Mapsets**.
 
 ## Inspiration
 
@@ -100,6 +102,17 @@ and WebKitGTK and OpenSSL development packages on Linux. After `npm ci`, run the
 `npm run tauri dev` or build an installer with `npm run tauri build`.
 The local installer goes in `src-tauri/target/release/bundle`.
 
+To include the read-only lazer library reader in a source build, have the .NET 10
+SDK on your path and run the following from the repository root.
+
+```sh
+npm run build:lazer-reader
+npm run tauri -- dev --config src-tauri/tauri.lazer.conf.json
+```
+
+Use `build` in place of `dev` to package the reader with the app. The bundled
+reader includes its runtime.
+
 Pushing a `v*` tag builds installers for Windows, Linux, and both macOS architectures
 and attaches them to a draft GitHub release. Running the **build** workflow manually
 on a branch makes the installers available as GitHub Actions artifacts. The macOS
@@ -138,5 +151,6 @@ before running `npm test` to check that the parser can round-trip those `.osu` f
   testable and reusable.
 - `src/app`: the React UI (Mantine).
 - `src-tauri`: the desktop shell, local mapset and media access, file reveal and copier backups.
+- `lazer-reader`: the read-only Realm catalog helper for desktop Detection.
 - `scripts`: command-line tools for copy and Detective.
 - `tests`: Vitest.

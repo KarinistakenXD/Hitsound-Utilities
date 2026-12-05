@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:lazer-reader": "node scripts/build-lazer-reader.mjs",
     "tauri": "tauri",
     "detective": "tsx scripts/detective.ts",
     "test": "vitest run",

@@ -1,11 +1,11 @@
 import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
-import { IconBroadcast, IconFolderOpen, IconReload } from "@tabler/icons-react";
+import { IconBroadcast, IconFolderOpen, IconReload, IconScan, IconX } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
-  defaultSongsFolder, inTauri, type MapsetFolder, pickFolder, readMapset, recentMapsets,
+  defaultSongsFolder, inTauri, type LazerMapset, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
   resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
 import { useLazerFeed } from "./lazer-feed";
@@ -22,6 +22,7 @@ import "./workbench.css";
 const SONGS_KEY = "songsFolder";
 const AUTO_KEY = "autoDetectMapset";
 const LAZER_KEY = "showLazerBeatmap";
+const LAZER_FOLDER_KEY = "lazerDataFolder";
 const EDITOR_NOTICE_MS = 2_000;
 const RELOAD_NOTICE_MS = 800;
 const DIALOG_TRANSITION = {
@@ -42,6 +43,10 @@ export function App() {
   const [tab, setTab] = useState<string | null>("copier");
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "false");
   const [showLazer, setShowLazer] = useState(() => localStorage.getItem(LAZER_KEY) === "true");
+  const [lazerFolder, setLazerFolder] = useState(() => localStorage.getItem(LAZER_FOLDER_KEY));
+  const [lazerInspection, setLazerInspection] = useState<LazerMapset | null>(null);
+  const [openingLazer, setOpeningLazer] = useState(false);
+  const [lazerError, setLazerError] = useState<string | null>(null);
   const [modal, setModal] = useState<"mapsets" | "settings" | "about" | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
@@ -62,6 +67,7 @@ export function App() {
   const configured = useRef<string | null>(null);
   const scanBusy = useRef(false);
   const writeBusy = useRef(false);
+  const lazerRequest = useRef(0);
   const observed = useRef<MapsetFolder[]>([]);
   const lastSelection = useRef<MapsetSelection | null>(null);
   const lastCurrentPath = useRef<string | null>(null);
@@ -88,6 +94,13 @@ export function App() {
     // After editing, wait for a fresh live selection. Existing reports and save dates can be stale.
     if (editorFile) setLastEditorFeeds({ companion, tosu });
   }, [editorFile, companion, tosu]);
+
+  const closeLazerMapset = useCallback(() => {
+    lazerRequest.current++;
+    setOpeningLazer(false);
+    setLazerInspection(null);
+    setLazerError(null);
+  }, []);
 
   const configureSongs = useCallback(async (path: string | null, restoring = false) => {
     if (!path) {
@@ -120,6 +133,7 @@ export function App() {
       setRecent(list);
       setLatestSaved(list[0] ?? null);
       setScanError(initialError);
+      closeLazerMapset();
       setSelected(selectRecentMapset(null, list, "scan"));
       setManualSelection(false);
       setMapsetNotice(null);
@@ -131,13 +145,16 @@ export function App() {
       scanBusy.current = false;
       setChecking(false);
     }
-  }, []);
+  }, [closeLazerMapset]);
 
   useEffect(() => {
     async function start() {
       try {
         const saved = localStorage.getItem(SONGS_KEY);
-        await configureSongs(saved ?? await defaultSongsFolder(), Boolean(saved));
+        const path = saved ?? await defaultSongsFolder();
+        if (path || localStorage.getItem(LAZER_KEY) !== "true") {
+          await configureSongs(path, Boolean(saved));
+        }
       } catch (error) {
         setSettingsError(String(error));
         setModal("settings");
@@ -235,10 +252,11 @@ export function App() {
   }
 
   const openMapset = useCallback((path: string, saved: number | null) => {
+    closeLazerMapset();
     setSelected((selection) => selection?.path === path ? selection : { path, saved, revision: 0 });
     setFolderError(null);
     setModal(null);
-  }, []);
+  }, [closeLazerMapset]);
 
   const visitedPath = selected?.path;
   useEffect(() => {
@@ -259,7 +277,7 @@ export function App() {
     selectMapset(path);
   }
 
-  const pending = currentMapset && selected && currentMapset.path !== selected.path ? currentMapset : null;
+  const pending = !lazerInspection && currentMapset && selected && currentMapset.path !== selected.path ? currentMapset : null;
   const goToCurrent = useCallback(() => {
     if (!pending || writeBusy.current) return;
     openMapset(pending.path, pending.saved);
@@ -267,10 +285,10 @@ export function App() {
   }, [openMapset, pending]);
 
   useEffect(() => {
-    if (pending && auto && !manualSelection && !modal && !applying && (liveMapset || !checking)) {
+    if (pending && auto && !manualSelection && !modal && !applying && !openingLazer && (liveMapset || !checking)) {
       goToCurrent();
     }
-  }, [pending, liveMapset, auto, manualSelection, modal, applying, checking, goToCurrent]);
+  }, [pending, liveMapset, auto, manualSelection, modal, applying, openingLazer, checking, goToCurrent]);
 
   useEffect(() => {
     if (editorNoticeUntil === null) return;
@@ -302,6 +320,37 @@ export function App() {
     localStorage.setItem(LAZER_KEY, String(value));
   }
 
+  function changeLazerFolder(path: string | null) {
+    setLazerFolder(path);
+    setLazerError(null);
+    if (path) localStorage.setItem(LAZER_FOLDER_KEY, path);
+    else localStorage.removeItem(LAZER_FOLDER_KEY);
+  }
+
+  async function chooseLazerFolder() {
+    try {
+      const path = await pickFolder("Choose the osu!lazer data folder");
+      if (path) changeLazerFolder(path);
+    } catch (error) {
+      setSettingsError(String(error));
+    }
+  }
+
+  async function inspectLazer(beatmapId: number, setId: number) {
+    if (openingLazer || writeBusy.current) return;
+    const request = ++lazerRequest.current;
+    setOpeningLazer(true);
+    setLazerError(null);
+    try {
+      const mapset = await openLazerMapset(lazerFolder, beatmapId, setId);
+      if (request === lazerRequest.current) setLazerInspection(mapset);
+    } catch (error) {
+      if (request === lazerRequest.current) setLazerError(String(error));
+    } finally {
+      if (request === lazerRequest.current) setOpeningLazer(false);
+    }
+  }
+
   function openPicker() {
     setPickerError(null);
     setMapsetNotice(null);
@@ -328,10 +377,20 @@ export function App() {
   }
 
   const spinning = checking || checkingMap || applying;
-  const activity = applying ? "Copying hitsounds…" : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
-  const lazerStatus = lazer?.activity && lazer.beatmap
-    ? `Lazer · ${lazer.activity}${lazer.beatmap.id <= 0 ? " (last reported)" : ""} · ${lazer.beatmap.name}`
+  const activity = applying ? "Copying hitsounds…" : openingLazer ? "Opening osu!lazer mapset…"
+    : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
+  const lazerBeatmap = lazer?.beatmap;
+  const lazerStatus = lazer?.activity && lazerBeatmap
+    ? `Lazer · ${lazer.activity}${lazerBeatmap.id <= 0 ? " (last reported)" : ""} · ${lazerBeatmap.name}`
     : null;
+  const beatmapId = lazerBeatmap?.id ?? 0;
+  const setId = lazerBeatmap?.setId ?? 0;
+  const canInspectLazer = inTauri && Boolean(lazerStatus) && beatmapId > 0 && setId > 0;
+  const inspectLabel = "Open current osu!lazer mapset in Detection";
+  const inspectCurrent = () => { void inspectLazer(beatmapId, setId); };
+  const returnNotice = pending && (!auto || manualSelection) ? pending : null;
+  const workspace = lazerInspection ? { lazer: lazerInspection }
+    : selected ? { dir: selected.path, revision: selected.revision } : null;
   const motion = {
     transition: DIALOG_TRANSITION,
     duration: reducedMotion ? 0 : 225,
@@ -361,15 +420,33 @@ export function App() {
               <IconReload className="refresh-spinning" size={13} aria-hidden />
               <span className="activity-label">{activity}</span>
             </div>
-          ) : pending && (!auto || manualSelection) ? (
-            <MapsetSwitchNotice live={Boolean(liveMapset)} name={pending.name} onGo={goToCurrent} />
-          ) : lazerStatus && (
+          ) : returnNotice ? (
+            <MapsetSwitchNotice live={Boolean(liveMapset)} name={returnNotice.name} onGo={goToCurrent} />
+          ) : lazerStatus && (canInspectLazer ? (
+            <div className="activity-island activity-switch">
+              <button type="button" aria-label={inspectLabel} aria-description={lazerStatus}
+                title={`${lazerStatus} · Open in Detection`} onClick={inspectCurrent}>
+                <IconScan size={14} aria-hidden />
+                <span className="activity-label">{lazerStatus}</span>
+              </button>
+            </div>
+          ) : (
             <div className="activity-island activity-status" role="status" aria-label="osu!lazer active beatmap" title={lazerStatus}>
               <IconBroadcast size={13} aria-hidden />
               <span className="activity-label">{lazerStatus}</span>
             </div>
-          ))}
-          tools={!selected && mapsetToolbar}
+          )))}
+          tools={<>
+            {!workspace && mapsetToolbar}
+            {canInspectLazer && returnNotice && !activity && !modal && (
+              <Tooltip label={inspectLabel}>
+                <ActionIcon variant="subtle" className="toolbar-button" aria-label={inspectLabel}
+                  aria-description={lazerStatus ?? undefined} onClick={inspectCurrent}>
+                  <IconScan size={16} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+          </>}
           canBack={history.index > 0} canForward={history.index + 1 < history.paths.length} writing={applying}
           onBack={() => navigateMapsetHistory(-1)} onForward={() => navigateMapsetHistory(1)}
           onAbout={() => setModal("about")} onSettings={() => setModal("settings")} onError={setWindowError} />
@@ -398,6 +475,18 @@ export function App() {
             {showLazer && <Text size="xs" c="dimmed" role="status">
               {lazer ? "Connected to osu!lazer." : "Waiting for osu!lazer…"}
             </Text>}
+            {showLazer && inTauri && (
+              <Stack gap={5}>
+                <Text fw={600} size="sm">osu!lazer data folder</Text>
+                <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{lazerFolder ?? "Find automatically"}</Text>
+                <Group gap="xs">
+                  <Button size="xs" variant="default" leftSection={<IconFolderOpen size={16} />}
+                    disabled={openingLazer} onClick={chooseLazerFolder}>Choose lazer folder</Button>
+                  {lazerFolder && <Button size="xs" variant="subtle" disabled={openingLazer}
+                    onClick={() => changeLazerFolder(null)}>Find automatically</Button>}
+                </Group>
+              </Stack>
+            )}
           </Stack>
           {inTauri && (
             <Button variant="default" size="xs" w="fit-content" onClick={changeFullscreen}>Toggle fullscreen</Button>
@@ -421,12 +510,18 @@ export function App() {
         {scanError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="status">{scanError}</Text>}
         {folderError && <Text px="sm" pt="xs" size="xs" c="dimmed" role="status">{folderError}</Text>}
         {windowError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="status">{windowError}</Text>}
+        {lazerError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="alert">{lazerError}</Text>}
         {starting ? (
           <Center h="70vh"><Group gap="xs" role="status"><Loader size="sm" /><Text size="sm">Loading Songs…</Text></Group></Center>
-        ) : selected ? (
-          <MapsetWorkspace key={selected.path} dir={selected.path} revision={selected.revision} tab={tab} setTab={setTab} toolbar={mapsetToolbar}
-            externalBusy={checking} pickerOpen={modal === "mapsets"}
-            mapsetNotice={mapsetNotice} outsideSongs={!isMapsetInSongs(selected.path, songs)}
+        ) : workspace ? (
+          <MapsetWorkspace key={lazerInspection ? `lazer-${lazerInspection.session}` : selected?.path} {...workspace} tab={tab} setTab={setTab}
+            toolbar={lazerInspection ? <Tooltip label="Close Detection preview">
+              <ActionIcon variant="subtle" className="toolbar-button" aria-label="Close Detection preview" onClick={closeLazerMapset}>
+                <IconX size={16} />
+              </ActionIcon>
+            </Tooltip> : mapsetToolbar}
+            externalBusy={openingLazer || (!lazerInspection && checking)} pickerOpen={modal === "mapsets"}
+            mapsetNotice={mapsetNotice} outsideSongs={Boolean(selected && !isMapsetInSongs(selected.path, songs))}
             onChooseMapset={openPicker} onLoadingChange={setCheckingMap}
             onOpenEditor={() => setEditorNoticeUntil(Date.now() + EDITOR_NOTICE_MS)}
             onWritingChange={(status) => {
@@ -434,13 +529,14 @@ export function App() {
               setApplying(writeBusy.current);
               if (status === "failed") setManualSelection(true);
             }}
-            onWritten={() => refresh("written", selected.path)} />
+            onWritten={() => refresh("written", selected?.path)} />
         ) : (
           <Center h="70vh" p="md">
             <Stack align="center" gap="xs">
               <Text c="dimmed">{songs
                 ? checking ? "Scanning Songs…" : scanError ? "The mapset list will retry automatically." : "No mapsets found in this Songs folder."
-                : "Choose your osu!stable Songs folder to start."}</Text>
+                : showLazer && inTauri ? "Open the current osu!lazer difficulty from the title bar."
+                  : "Choose your osu!stable Songs folder to start."}</Text>
               <Button variant="light" onClick={() => setModal("settings")}>Songs folder settings</Button>
               <Button variant="subtle" size="xs" onClick={openPicker}>Browse for a mapset</Button>
             </Stack>
