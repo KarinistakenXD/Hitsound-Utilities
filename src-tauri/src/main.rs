@@ -387,6 +387,7 @@ fn main() {
             project::open_project_link,
             project::open_mapper_profile,
             active_editor_file,
+            lazer::resolve_lazer_library,
             lazer::open_lazer_mapset,
             lazer::read_lazer_media,
             read_mapset,

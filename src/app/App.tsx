@@ -6,7 +6,7 @@ import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelect
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
   defaultSongsFolder, inTauri, type LazerMapset, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
-  resolveSongsFolder, revealMapsetFile, toggleFullscreen,
+  resolveLazerLibrary, resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
 import { useLazerFeed } from "./lazer-feed";
 import { useMapsetFeed } from "./mapset-feed";
@@ -44,6 +44,7 @@ export function App() {
   const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== "false");
   const [showLazer, setShowLazer] = useState(() => localStorage.getItem(LAZER_KEY) === "true");
   const [lazerFolder, setLazerFolder] = useState(() => localStorage.getItem(LAZER_FOLDER_KEY));
+  const [lazerLibrary, setLazerLibrary] = useState<{ path: string | null; checking?: boolean; error?: string }>({ path: null });
   const [lazerInspection, setLazerInspection] = useState<LazerMapset | null>(null);
   const [openingLazer, setOpeningLazer] = useState(false);
   const [lazerError, setLazerError] = useState<string | null>(null);
@@ -147,12 +148,26 @@ export function App() {
     }
   }, [closeLazerMapset]);
 
+  const refreshLazerLibrary = useCallback(async (folder: string | null) => {
+    if (!inTauri) return null;
+    setLazerLibrary((library) => ({ path: library.path, checking: true }));
+    try {
+      const path = await resolveLazerLibrary(folder);
+      setLazerLibrary({ path });
+      return path;
+    } catch (error) {
+      setLazerLibrary((library) => ({ path: library.path, error: String(error) }));
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     async function start() {
       try {
         const saved = localStorage.getItem(SONGS_KEY);
+        const lazerPath = refreshLazerLibrary(localStorage.getItem(LAZER_FOLDER_KEY));
         const path = saved ?? await defaultSongsFolder();
-        if (path || localStorage.getItem(LAZER_KEY) !== "true") {
+        if (path || (localStorage.getItem(LAZER_KEY) !== "true" && !(await lazerPath))) {
           await configureSongs(path, Boolean(saved));
         }
       } catch (error) {
@@ -163,7 +178,7 @@ export function App() {
       }
     }
     void start();
-  }, [configureSongs]);
+  }, [configureSongs, refreshLazerLibrary]);
 
   const refresh = useCallback(async (reason: RefreshReason, writtenPath?: string) => {
     if (scanBusy.current || (writeBusy.current && reason !== "written")) return;
@@ -330,10 +345,14 @@ export function App() {
   async function chooseLazerFolder() {
     try {
       const path = await pickFolder("Choose the osu!lazer data folder");
-      if (path) changeLazerFolder(path);
+      if (path && await refreshLazerLibrary(path)) changeLazerFolder(path);
     } catch (error) {
       setSettingsError(String(error));
     }
+  }
+
+  async function findLazerFolder() {
+    if (await refreshLazerLibrary(null)) changeLazerFolder(null);
   }
 
   async function inspectLazer(beatmapId: number, setId: number) {
@@ -386,6 +405,7 @@ export function App() {
   const beatmapId = lazerBeatmap?.id ?? 0;
   const setId = lazerBeatmap?.setId ?? 0;
   const canInspectLazer = inTauri && Boolean(lazerStatus) && beatmapId > 0 && setId > 0;
+  const lazerSetup = !songs && inTauri && (showLazer || lazerLibrary.path !== null);
   const inspectLabel = "Open current osu!lazer mapset in Detection";
   const inspectCurrent = () => { void inspectLazer(beatmapId, setId); };
   const returnNotice = pending && (!auto || manualSelection) ? pending : null;
@@ -475,15 +495,18 @@ export function App() {
             {showLazer && <Text size="xs" c="dimmed" role="status">
               {lazer ? "Connected to osu!lazer." : "Waiting for osu!lazer…"}
             </Text>}
-            {showLazer && inTauri && (
+            {inTauri && (
               <Stack gap={5}>
                 <Text fw={600} size="sm">osu!lazer data folder</Text>
-                <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{lazerFolder ?? "Find automatically"}</Text>
+                <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                  {lazerLibrary.checking ? "Finding osu!lazer…" : lazerLibrary.path ?? lazerLibrary.error ?? "Find automatically"}
+                </Text>
+                {lazerLibrary.path && lazerLibrary.error && <Text size="xs" c="orange.3" role="status">{lazerLibrary.error}</Text>}
                 <Group gap="xs">
+                  <Button size="xs" variant="default" disabled={openingLazer || lazerLibrary.checking}
+                    onClick={findLazerFolder}>Find osu!lazer</Button>
                   <Button size="xs" variant="default" leftSection={<IconFolderOpen size={16} />}
-                    disabled={openingLazer} onClick={chooseLazerFolder}>Choose lazer folder</Button>
-                  {lazerFolder && <Button size="xs" variant="subtle" disabled={openingLazer}
-                    onClick={() => changeLazerFolder(null)}>Find automatically</Button>}
+                    disabled={openingLazer || lazerLibrary.checking} onClick={chooseLazerFolder}>Choose lazer folder</Button>
                 </Group>
               </Stack>
             )}
@@ -535,9 +558,13 @@ export function App() {
             <Stack align="center" gap="xs">
               <Text c="dimmed">{songs
                 ? checking ? "Scanning Songs…" : scanError ? "The mapset list will retry automatically." : "No mapsets found in this Songs folder."
-                : showLazer && inTauri ? "Open the current osu!lazer difficulty from the title bar."
+                : lazerSetup ? showLazer
+                  ? "Open the current osu!lazer difficulty from the title bar."
+                  : "osu!lazer library found. Enable the active beatmap in Settings."
                   : "Choose your osu!stable Songs folder to start."}</Text>
-              <Button variant="light" onClick={() => setModal("settings")}>Songs folder settings</Button>
+              <Button variant="light" onClick={() => setModal("settings")}>
+                {lazerSetup ? "osu!lazer settings" : "Songs folder settings"}
+              </Button>
               <Button variant="subtle" size="xs" onClick={openPicker}>Browse for a mapset</Button>
             </Stack>
           </Center>

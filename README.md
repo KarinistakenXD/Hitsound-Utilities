@@ -55,8 +55,9 @@ change the note colour or size.
 
 **osu!lazer active beatmap.** Start desktop lazer with `OSU_WEBSOCKET_SERVER=1`, then
 turn on **Show active osu!lazer beatmap** in Settings. Click the difficulty in the
-title bar to open its local mapset in read-only **Detection**. If your data folder
-is in a custom location, select it in Settings. For unpublished maps or multiple
+title bar to open its local mapset in read-only **Detection**. The app finds the
+lazer data folder at startup. In Settings, use **Find osu!lazer** to look again
+or choose a custom data folder. For unpublished maps or multiple
 local copies of the same difficulty, open the desired mapset in lazer and use
 **File → Edit externally**, then open that folder through **Mapsets**.
 

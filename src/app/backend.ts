@@ -55,6 +55,9 @@ export const activeEditorFile = (songs: string) => invoke<string | null>("active
 
 export const readMapset = (dir: string) => call<MapsetFiles>("read_mapset", { dir });
 
+export const resolveLazerLibrary = (folder: string | null) =>
+  invoke<string>("resolve_lazer_library", { folder });
+
 export const openLazerMapset = (folder: string | null, beatmapId: number, setId: number) =>
   invoke<LazerMapset>("open_lazer_mapset", { folder, beatmapId, setId });
 

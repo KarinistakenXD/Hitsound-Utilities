@@ -48,6 +48,15 @@ struct NamedBlob {
 }
 
 #[tauri::command]
+pub(super) async fn resolve_lazer_library(app: AppHandle, folder: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        find_library(&app, folder).map(|path| path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub(super) async fn open_lazer_mapset(
     app: AppHandle,
     inspection: State<'_, Inspection>,
