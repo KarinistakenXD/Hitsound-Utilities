@@ -9,15 +9,22 @@ interface ScanResult {
   unread: number;
 }
 
-export function SampleDelay({ dir, files, active }: { dir: string; files: string[]; active: boolean }) {
+export function SampleDelay({ dir, files, active, readMedia }: {
+  dir?: string;
+  files: string[];
+  active: boolean;
+  readMedia?: (name: string) => Promise<ArrayBuffer>;
+}) {
   const [result, setResult] = useState<ScanResult | null>(null);
   const completed = useRef<string[] | undefined>(undefined);
   useEffect(() => {
     if (!active || completed.current === files) return;
+    const read = readMedia ?? (dir ? (name: string) => readMapsetMedia(dir, name) : null);
+    if (!read) return;
     let current = true;
     setResult(null);
 
-    async function scan() {
+    const scan = async () => {
       const warnings: ScanResult["warnings"] = [];
       let unread = 0;
       let next = 0;
@@ -28,7 +35,7 @@ export function SampleDelay({ dir, files, active }: { dir: string; files: string
           while (current && next < files.length) {
             const file = files[next++]!;
             try {
-              const bytes = await readMapsetMedia(dir, file);
+              const bytes = await read(file);
               if (!current) return;
               const audio = await decoder.decodeAudioData(bytes);
               if (!current) return;
@@ -52,11 +59,11 @@ export function SampleDelay({ dir, files, active }: { dir: string; files: string
         completed.current = files;
         setResult({ warnings, unread });
       }
-    }
+    };
 
     void scan();
     return () => { current = false; };
-  }, [active, dir, files]);
+  }, [active, dir, files, readMedia]);
 
   return (
     <Accordion variant="separated" defaultValue="delay">
@@ -79,7 +86,7 @@ export function SampleDelay({ dir, files, active }: { dir: string; files: string
                       <Stack gap={4} pr="xs">
                         {result.warnings.map(({ file, ms }) => (
                           <Group key={file} className="delay-warning" justify="space-between" gap={4} wrap="wrap">
-                            <MapsetFileLink dir={dir} file={file} />
+                            {dir ? <MapsetFileLink dir={dir} file={file} /> : <Text size="sm">{file}</Text>}
                             <Text size="sm" c="orange.3">Seems delayed by {ms.toFixed(2)} ms</Text>
                           </Group>
                         ))}
@@ -89,7 +96,7 @@ export function SampleDelay({ dir, files, active }: { dir: string; files: string
                   </>
                 ) : (
                   <Text size="sm" c="dimmed">
-                    {files.length === 0 ? "No WAV or OGG samples in this folder." :
+                    {files.length === 0 ? "No WAV or OGG samples in this mapset." :
                       result.unread === files.length ? "No samples could be checked." : "No possible delays found."}
                   </Text>
                 )}

@@ -7,7 +7,7 @@ type LazerActivity = "Song select" | "Editing" | "Playing";
 
 interface LazerFeedState {
   activity: LazerActivity | null;
-  beatmap: { id: number; name: string } | null;
+  beatmap: { id: number; setId: number | null; name: string } | null;
 }
 
 const EMPTY: LazerFeedState = { activity: null, beatmap: null };
@@ -50,15 +50,18 @@ export function readLazerMessage(message: string, previous: LazerFeedState = EMP
   if (frame?.type !== "BeatmapStateWebSocketMessage") return previous;
   const beatmap = frame.beatmap;
   const id = beatmap?.beatmap_id;
+  const submittedSet = beatmap?.beatmapset_id;
   const title = nonblankText(beatmap?.metadata?.title_unicode) || nonblankText(beatmap?.metadata?.title);
   if (typeof id !== "number" || !Number.isSafeInteger(id) || !title) return previous;
+  const setId = typeof submittedSet === "number" && Number.isSafeInteger(submittedSet) && submittedSet > 0
+    ? submittedSet : null;
 
   const artist = nonblankText(beatmap.metadata?.artist_unicode) || nonblankText(beatmap.metadata?.artist);
   const difficulty = nonblankText(beatmap.difficulty_name);
   const song = artist ? `${artist} - ${title}` : title;
   const name = difficulty ? `${song} [${difficulty}]` : song;
-  if (previous.beatmap?.id === id && previous.beatmap.name === name) return previous;
-  return { ...previous, beatmap: { id, name } };
+  if (previous.beatmap?.id === id && previous.beatmap.setId === setId && previous.beatmap.name === name) return previous;
+  return { ...previous, beatmap: { id, setId, name } };
 }
 
 export function useLazerFeed(enabled: boolean) {

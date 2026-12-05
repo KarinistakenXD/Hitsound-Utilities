@@ -1,10 +1,10 @@
 import { Alert, Button, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
 import { IconDeviceFloppy, IconFolders, IconScan } from "@tabler/icons-react";
-import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { modeOf } from "../core/beatmap";
 import { type Difficulty, loadDifficulties } from "../core/mapset";
 import { mapsetWebId } from "../core/mapset-web-id";
-import { type DifficultyWrite, readMapset, writeDifficulties } from "./backend";
+import { type DifficultyWrite, type LazerMapset, readLazerMedia, readMapset, writeDifficulties } from "./backend";
 import { type CopySelection, Copier } from "./Copier";
 import { Detective } from "./Detective";
 import { MapsetModeIcons } from "./DifficultyLabel";
@@ -12,12 +12,13 @@ import { coverFile, MapsetCover } from "./MapsetCover";
 import { MapsetStatus } from "./MapsetStatus";
 import { MapperLink } from "./MapperLink";
 
+type Source = { dir: string; revision: number; lazer?: undefined }
+  | { lazer: LazerMapset; dir?: undefined; revision?: undefined };
+
 export function MapsetWorkspace({
-  dir, revision, tab, setTab, toolbar, externalBusy, pickerOpen, mapsetNotice, outsideSongs,
+  dir, revision, lazer, tab, setTab, toolbar, externalBusy, pickerOpen, mapsetNotice, outsideSongs,
   onChooseMapset, onOpenEditor, onLoadingChange, onWritingChange, onWritten,
-}: {
-  dir: string;
-  revision: number;
+}: Source & {
   tab: string | null;
   setTab: (value: string | null) => void;
   toolbar: ReactNode;
@@ -45,7 +46,7 @@ export function MapsetWorkspace({
     onLoadingChange(true);
     setError(null);
     try {
-      const mapset = await readMapset(dir);
+      const mapset = lazer ?? await readMapset(dir);
       if (id !== readId.current) return;
       const diffs = loadDifficulties(mapset.osu).sort((a, b) => a.map.hitObjects.length - b.map.hitObjects.length);
       setData({ diffs, files: mapset.files });
@@ -60,7 +61,9 @@ export function MapsetWorkspace({
         onLoadingChange(false);
       }
     }
-  }, [dir, onLoadingChange]);
+  }, [dir, lazer, onLoadingChange]);
+
+  const readMedia = useMemo(() => lazer ? (name: string) => readLazerMedia(lazer.session, name) : undefined, [lazer]);
 
   useEffect(() => {
     void reload();
@@ -114,6 +117,7 @@ export function MapsetWorkspace({
   }
 
   async function applyCopy(files: DifficultyWrite[]) {
+    if (!dir) throw new Error("Open an editable mapset folder before copying hitsounds.");
     setWriting(true);
     onWritingChange("writing");
     let status: "finished" | "failed" = "failed";
@@ -145,10 +149,9 @@ export function MapsetWorkspace({
     eventNotice,
     outsideSongs ? "Inspecting outside the configured Songs folder" : null,
   ].filter(Boolean).join(". ");
-  return (
-    <Stack gap={0}>
+  const banner = (
       <section className="workbench-cover" aria-label="Mapset">
-        <MapsetCover dir={dir} name={image} revision={revision} pickerOpen={pickerOpen} />
+        <MapsetCover dir={dir} name={image} revision={revision} pickerOpen={pickerOpen} readMedia={readMedia} />
         <div className="cover-copy">
           <Group gap={9} wrap="nowrap">
             <Title order={2} lineClamp={2}>{meta.get("TitleUnicode") || meta.get("Title") || "Untitled mapset"}</Title>
@@ -160,9 +163,32 @@ export function MapsetWorkspace({
           <Group gap="xs" mt={6}>
             {toolbar}
             <Text size="xs" className="cover-count">{data.diffs.length} {data.diffs.length === 1 ? "difficulty" : "difficulties"}</Text>
+            {lazer && <Text size="xs" className="cover-count">osu!lazer · Read-only</Text>}
           </Group>
         </div>
       </section>
+  );
+
+  if (lazer) {
+    return (
+      <Stack gap={0}>
+        {banner}
+        <Group className="workbench-tab-strip" justify="space-between" px="sm" py={3}>
+          <Text size="sm" fw={600} component="h2" m={0}>Detection</Text>
+          <Button variant="subtle" size="compact-sm" leftSection={<IconFolders size={15} />} onClick={onChooseMapset}>
+            Mapsets
+          </Button>
+        </Group>
+        <Stack p="sm">
+          <Detective active loaded={data} busy={busy} initialReference={lazer.reference} readMedia={readMedia} />
+        </Stack>
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack gap={0}>
+      {banner}
       <Tabs value={tab} onChange={switchTab} keepMountedMode="display-none" variant="unstyled">
         <Group className="workbench-tab-strip" gap={0} wrap="nowrap">
           <div className="workbench-nav" data-tab={pickerOpen ? "mapsets" : tab}

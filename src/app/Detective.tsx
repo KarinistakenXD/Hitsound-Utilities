@@ -23,15 +23,17 @@ const FINDING_LABEL: Record<DetectionRow["findings"][number]["kind"], string> = 
 
 const PAGE_SIZE = 12;
 
-export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenEditor, onResolve }: {
-  dir: string;
+export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenEditor, onResolve, initialReference, readMedia }: {
+  dir?: string;
   active: boolean;
   loaded: { diffs: Difficulty[]; files: string[] };
   busy: boolean;
-  onOpenEditor: () => void;
-  onResolve: (selection: CopySelection) => void;
+  onOpenEditor?: () => void;
+  onResolve?: (selection: CopySelection) => void;
+  initialReference?: string;
+  readMedia?: (name: string) => Promise<ArrayBuffer>;
 }) {
-  const [referenceFile, setReferenceFile] = useState("");
+  const [referenceFile, setReferenceFile] = useState(initialReference ?? "");
   const reference = useMemo(() => detectionReference(diffs, referenceFile), [diffs, referenceFile]);
   const results = useMemo(() => active ? detectionResults(diffs, files, reference) : [], [active, diffs, files, reference]);
   const canCompare = reference && hasDetectionTargets(diffs, reference);
@@ -40,7 +42,8 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
   const expectedCount = results.reduce((count, report) => count + report.expected.length, 0);
 
   // Ratings can update the difficulty rows without changing the inputs to the audio scan.
-  const musicNames = diffs.map(({ map }) => map.general.get("AudioFilename")?.trim().toLowerCase() ?? "").join("\0");
+  const musicNames = diffs.map(({ map }) =>
+    map.general.get("AudioFilename")?.trim().replaceAll("\\", "/").toLowerCase() ?? "").join("\0");
   const samples = useMemo(() => {
     const music = new Set(musicNames.split("\0"));
     return files.filter((file) => /\.(wav|ogg)$/i.test(file) && !music.has(file.toLowerCase()));
@@ -48,7 +51,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
 
   return (
     <Stack gap="sm">
-      <SampleDelay dir={dir} files={samples} active={active} />
+      <SampleDelay dir={dir} files={samples} active={active} readMedia={readMedia} />
       <Group align="end" gap="sm">
         <DifficultyPicker diffs={diffs} value={reference?.file} disabled={busy} onChange={setReferenceFile} />
         {reference && <Text size="xs" c="dimmed" pb={6}>{difficultyStats(reference)}</Text>}
@@ -63,7 +66,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
       </Group>
       {!canCompare && <Text size="sm" c="dimmed">Choose a reference with another supported difficulty in the same mode to compare hitsounds.</Text>}
       {!results.length && <Text size="sm" c="dimmed">{canCompare ? "No hitsound differences found." : "No missing sample files found."}</Text>}
-      {results.length > 0 && <Text size="xs" c="dimmed">Timeline links jump within the difficulty open in the osu! editor.</Text>}
+      {onOpenEditor && results.length > 0 && <Text size="xs" c="dimmed">Timeline links jump within the difficulty open in the osu! editor.</Text>}
       {reviewCount > 0 && <Text size="xs" c="dimmed">
         Nearby means within a quarter beat. Sparse-target warnings use a {100 - SPARSE_TARGET_PERCENT}% drop in hitobjects and a lower star rating where available.
       </Text>}
@@ -81,7 +84,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
                     <Text size="xs" c="dimmed">{isReference ? "Reference · " : ""}{difficultyStats(difficulty)}</Text>
                   </div>
                 </Group>
-                {canReviewCopy && reference && (
+                {onResolve && canReviewCopy && reference && (
                   <Button size="compact-xs" variant="light" disabled={busy} onClick={() =>
                     onResolve({ source: reference.file, target: difficulty.file })}>Review copy</Button>
                 )}
@@ -117,10 +120,12 @@ function difficultyStats(difficulty: Difficulty) {
   return difficulty.stars === undefined ? hitobjects : `${difficulty.stars.toFixed(2)}★ · ${hitobjects}`;
 }
 
-function TimelineLink({ time, onOpenEditor }: { time: number; onOpenEditor: () => void }) {
-  return Number.isFinite(time)
-    ? <Anchor size="xs" href={`osu://edit/${timestamp(time)}`} onClick={onOpenEditor}>{timestamp(time)}</Anchor>
-    : <Text size="xs" c="dimmed">Unknown</Text>;
+function TimelineLink({ time, onOpenEditor }: { time: number; onOpenEditor?: () => void }) {
+  if (!Number.isFinite(time)) return <Text size="xs" c="dimmed">Unknown</Text>;
+  const label = timestamp(time);
+  return onOpenEditor
+    ? <Anchor size="xs" href={`osu://edit/${label}`} onClick={onOpenEditor}>{label}</Anchor>
+    : <Text size="xs">{label}</Text>;
 }
 
 function SnapDetails({ contents, time }: { contents: DetectionRow["reference"]; time: number }) {
@@ -150,7 +155,7 @@ function SnapDetails({ contents, time }: { contents: DetectionRow["reference"]; 
 function FindingList({ rows, label, onOpenEditor }: {
   rows: DetectionRow[];
   label: string;
-  onOpenEditor: () => void;
+  onOpenEditor?: () => void;
 }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   return (

@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/lazer-reader"],
+    "resources": ["binaries/lazer-reader-notices/*"]
+  }
+}

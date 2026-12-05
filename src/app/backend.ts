@@ -19,6 +19,11 @@ export interface MapsetFiles {
   osu: { name: string; text: string }[];
 }
 
+export interface LazerMapset extends MapsetFiles {
+  session: number;
+  reference: string;
+}
+
 export interface DifficultyWrite {
   name: string;
   text: string;
@@ -49,6 +54,12 @@ export const onlineMapsetStatus = (setId?: number, beatmapId?: number) =>
 export const activeEditorFile = (songs: string) => invoke<string | null>("active_editor_file", { songs });
 
 export const readMapset = (dir: string) => call<MapsetFiles>("read_mapset", { dir });
+
+export const openLazerMapset = (folder: string | null, beatmapId: number, setId: number) =>
+  invoke<LazerMapset>("open_lazer_mapset", { folder, beatmapId, setId });
+
+export const readLazerMedia = (session: number, name: string) =>
+  invoke<ArrayBuffer>("read_lazer_media", { session, name });
 
 export interface ReleaseCheck {
   installed: string;

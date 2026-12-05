@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tauri::Manager;
 
+mod lazer;
 mod mapset_online;
 mod project;
 
@@ -63,7 +64,7 @@ fn resolve_songs_folder(path: String) -> Result<String, String> {
     }
     let canonical = fs::canonicalize(&root).map_err(|e| e.to_string())?;
     if canonical.ancestors().any(|dir| dir.join("client.realm").is_file()) {
-        return Err("osu!lazer storage is not supported. Choose your osu!stable Songs folder.".into());
+        return Err("Choose an osu!stable Songs folder here. Configure the osu!lazer library in its own setting.".into());
     }
     let songs = root.join("Songs");
     if songs.is_dir() {
@@ -203,14 +204,7 @@ fn is_root_filename(name: &str) -> bool {
 
 #[tauri::command]
 fn read_mapset_media(dir: String, name: String) -> Result<tauri::ipc::Response, String> {
-    let extension = Path::new(&name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if !is_root_filename(&name)
-        || !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp" | "wav" | "ogg")
-    {
+    if !is_root_filename(&name) || !is_mapset_media(&name) {
         return Err("Choose an image or sample file in the mapset folder.".into());
     }
     let root = fs::canonicalize(dir).map_err(|e| e.to_string())?;
@@ -218,7 +212,16 @@ fn read_mapset_media(dir: String, name: String) -> Result<tauri::ipc::Response, 
     if path.parent() != Some(root.as_path()) {
         return Err("The media file points outside the mapset folder.".into());
     }
-    let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(read_mapset_bytes(&path)?))
+}
+
+fn is_mapset_media(name: &str) -> bool {
+    let extension = Path::new(name).extension().and_then(|value| value.to_str()).unwrap_or_default();
+    matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "wav" | "ogg")
+}
+
+fn read_mapset_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > MAX_MEDIA_BYTES {
         return Err("Media must be a file no larger than 16 MiB.".into());
     }
@@ -231,7 +234,7 @@ fn read_mapset_media(dir: String, name: String) -> Result<tauri::ipc::Response, 
     if bytes.len() as u64 > MAX_MEDIA_BYTES {
         return Err("Media exceeds 16 MiB.".into());
     }
-    Ok(tauri::ipc::Response::new(bytes))
+    Ok(bytes)
 }
 
 #[tauri::command]
@@ -366,6 +369,7 @@ fn replace_difficulty(target: &Path, file: &DifficultyWrite, stamp: &str) -> Res
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(lazer::Inspection::default())
         .setup(|_app| {
             #[cfg(windows)]
             if let Some(window) = _app.get_webview_window("main") {
@@ -383,6 +387,8 @@ fn main() {
             project::open_project_link,
             project::open_mapper_profile,
             active_editor_file,
+            lazer::open_lazer_mapset,
+            lazer::read_lazer_media,
             read_mapset,
             read_mapset_media,
             reveal_mapset_file,
