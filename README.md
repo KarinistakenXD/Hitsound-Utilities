@@ -20,7 +20,7 @@ for Apple silicon and Intel). The macOS builds are unsigned.
    **All** searches both libraries. Choose **Stable** or **Lazer** to show one library.
    Set your Songs folder in **Settings**. Use **Browse mapset folder** for an extracted or standalone mapset.
 2. In **Copy Hitsound**, pick a reference and the targets, review the preview, then apply.
-   Targets need the same mode and matching timing. The app backs up the files it replaces.
+   Targets need the same mode and matching timing. Make your own backup first: the app replaces the files directly.
    The **Keysound** switch puts leftover mania samples in the storyboard.
 3. In **Detection**, review the automatic comparison or pick a reference to find hitsound differences, missing hitobjects,
    storyboarded sounds and missing named samples. Use a timestamp to inspect a finding
@@ -144,8 +144,8 @@ python tests/test.py
 npm exec -- tsx scripts/copy.ts "<mapset folder>"
 ```
 
-The copy command previews changes by default. Use the desktop app to apply a copy
-with backups. Set the `HSTOOL_MAPS` environment variable to a folder of mapsets
+The copy command previews changes by default. Neither the command nor the desktop app
+makes backups. Set the `HSTOOL_MAPS` environment variable to a folder of mapsets
 before running `npm test` to check that the parser can round-trip those `.osu` files.
 
 ## Layout
@@ -153,7 +153,7 @@ before running `npm test` to check that the parser can round-trip those `.osu` f
 - `src/core`: `.osu` parsing, the copier and Detective. Plain TypeScript with no file access, so it's
   testable and reusable.
 - `src/app`: the React UI (Mantine).
-- `src-tauri`: the desktop shell, local mapset and media access, file reveal and copier backups.
+- `src-tauri`: the desktop shell, local mapset and media access, file reveal and file writes.
 - `lazer-reader`: the read-only Realm catalog helper for desktop Detection.
 - `scripts`: command-line tools for copy and Detective.
 - `tests`: Vitest.

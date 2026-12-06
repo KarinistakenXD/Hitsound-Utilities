@@ -1,8 +1,7 @@
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
+  closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -124,7 +123,7 @@ function writePreview(dir: string, files: DifficultyWrite[], stamp: string) {
   if (!isAbsolute(dir) || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error("The mapset folder is unavailable.");
   }
-  if (!/^[a-z\d-]+$/i.test(stamp)) throw new Error("Invalid backup timestamp.");
+  if (!/^[a-z\d-]+$/i.test(stamp)) throw new Error("Invalid write timestamp.");
   const targets = new Set<string>();
   for (const file of files) {
     if (!/\.osu$/i.test(file.name) || /[/\\:]/.test(file.name)) {
@@ -137,21 +136,14 @@ function writePreview(dir: string, files: DifficultyWrite[], stamp: string) {
     targets.add(canonical);
   }
 
-  const backupRoot = join(tmpdir(), "hitsound-utilities-backups", basename(dir));
-  mkdirSync(backupRoot, { recursive: true });
-  const backup = join(backupRoot, stamp);
-  mkdirSync(backup);
-  for (const file of files) writeFileSync(join(backup, file.name), file.expected);
-
   for (const [applied, file] of files.entries()) {
     const target = join(dir, file.name);
     try {
       replacePreviewDifficulty(target, file, stamp);
     } catch (error) {
-      throw new Error(`${String(error)} Updated ${applied} of ${files.length} difficulties. Backups: ${backup}`);
+      throw new Error(`${String(error)} Updated ${applied} of ${files.length} difficulties.`);
     }
   }
-  return backup;
 }
 
 function scanMapset(path: string, includeHeaders: boolean) {

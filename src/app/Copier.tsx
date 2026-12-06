@@ -57,7 +57,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
   busy: boolean;
   writing: boolean;
   onOpenEditor: () => void;
-  onApply: (files: DifficultyWrite[]) => Promise<string>;
+  onApply: (files: DifficultyWrite[]) => Promise<void>;
 }) {
   const [error, setError] = useState<string | null>(null);
   const { diffs } = loaded;
@@ -71,7 +71,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
     preset ? [preset.target] : diffs.filter(({ map }) => canReceiveHitsounds(map)).map(({ file }) => file),
   ));
   const [maniaStoryboard, setManiaStoryboard] = useState(true);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
 
   const source = diffs.find((difficulty) => difficulty.file === sourceFile);
   const sourceMode = source && modeOf(source.map);
@@ -98,7 +98,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
   const hasManiaTarget = sourceMode === Mode.Mania && diffs.some((d) => d !== source && modeOf(d.map) === Mode.Mania);
 
   function toggleTarget(file: string) {
-    setDone(null);
+    setDone(false);
     setTargets((current) => {
       const next = new Set(current);
       if (next.has(file)) next.delete(file);
@@ -108,21 +108,21 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
   }
 
   function chooseSource(file: string) {
-    setDone(null);
+    setDone(false);
     setSource(file);
   }
 
   async function apply() {
     if (busy || !changed.length) return;
     setError(null);
-    setDone(null);
+    setDone(false);
     try {
-      const backup = await onApply(changed.map((r) => ({
+      await onApply(changed.map((r) => ({
         name: r.file,
         expected: diffs.find(({ file }) => file === r.file)!.text,
         text: r.text,
       })));
-      setDone(backup);
+      setDone(true);
     } catch (e) {
       setError(String(e));
     }
@@ -222,6 +222,9 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
             Pick the difficulty that holds the hitsounds.
           </Text>
         )}
+        {changed.length > 0 && (
+          <Text size="xs" c="orange.2">Make your own backup before copying. This can’t be undone.</Text>
+        )}
       </Stack>
 
       <DroppedList diffs={diffs} results={results} onOpenEditor={onOpenEditor} />
@@ -229,12 +232,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
       {error && <Alert color="red" icon={<IconAlertTriangle />} title="Couldn't copy hitsounds">{error}</Alert>}
 
       {done && (
-        <Alert className="panel-enter" color="green" icon={<IconCheck />} title="Hitsounds copied">
-          Previous versions were backed up to{" "}
-          <Text span ff="monospace" size="sm">
-            {done}
-          </Text>
-        </Alert>
+        <Alert className="panel-enter" color="green" icon={<IconCheck />} title="Hitsounds copied" />
       )}
     </Stack>
   );

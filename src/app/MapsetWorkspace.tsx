@@ -139,10 +139,9 @@ export function MapsetWorkspace({
   async function applyCopy(files: DifficultyWrite[]) {
     if (!dir) throw new Error("Open an editable mapset folder before copying hitsounds.");
     return writeMapset(async () => {
-      const backup = await writeDifficulties(dir, files);
+      await writeDifficulties(dir, files);
       await reload();
       await onWritten();
-      return backup;
     });
   }
 

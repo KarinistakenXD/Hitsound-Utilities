@@ -282,23 +282,17 @@ fn reveal_mapset_file(dir: String, name: Option<String>) -> Result<(), String> {
     }
 }
 
-/// Backs up the current files, then replaces each one by writing a temp file and renaming
-/// it over the original. Renaming swaps the directory entry, so a file hardlinked into
-/// osu!lazer's store is detached instead of being changed underneath lazer.
-/// Returns the backup folder.
+/// Replaces each file by writing a temp file and renaming it over the original. Renaming
+/// swaps the directory entry, so a file hardlinked into osu!lazer's store is detached
+/// instead of being changed underneath lazer. Mappers keep their own backups.
 #[tauri::command]
-fn write_difficulties(
-    app: tauri::AppHandle,
-    dir: String,
-    files: Vec<DifficultyWrite>,
-    stamp: String,
-) -> Result<String, String> {
+fn write_difficulties(dir: String, files: Vec<DifficultyWrite>, stamp: String) -> Result<(), String> {
     let dir = PathBuf::from(dir);
     if !dir.is_absolute() || !dir.is_dir() {
         return Err("The mapset folder is unavailable.".into());
     }
     if stamp.is_empty() || !stamp.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
-        return Err("Invalid backup timestamp.".into());
+        return Err("Invalid write timestamp.".into());
     }
     let mut targets = HashSet::new();
     for file in &files {
@@ -315,28 +309,13 @@ fn write_difficulties(
         }
     }
 
-    let mapset = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let backup_root = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("backups")
-        .join(mapset);
-    fs::create_dir_all(&backup_root).map_err(|e| e.to_string())?;
-    let backup = backup_root.join(&stamp);
-    fs::create_dir(&backup).map_err(|e| e.to_string())?;
-
-    for file in &files {
-        fs::write(backup.join(&file.name), file.expected.as_bytes())
-            .map_err(|e| format!("backup {}: {e}", file.name))?;
-    }
     for (applied, file) in files.iter().enumerate() {
         let target = dir.join(&file.name);
         if let Err(error) = replace_difficulty(&target, file, &stamp) {
-            return Err(format!("{error} Updated {applied} of {} difficulties. Backups: {}", files.len(), backup.display()));
+            return Err(format!("{error} Updated {applied} of {} difficulties.", files.len()));
         }
     }
-    Ok(backup.to_string_lossy().into_owned())
+    Ok(())
 }
 
 fn check_original(target: &Path, file: &DifficultyWrite) -> Result<(), String> {
@@ -405,4 +384,22 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_the_difficulty_in_place_without_leaving_other_files() {
+        let mapset = tempfile::tempdir().unwrap();
+        fs::write(mapset.path().join("hard.osu"), "old").unwrap();
+        let write = DifficultyWrite { name: "hard.osu".into(), text: "new".into(), expected: "old".into() };
+
+        write_difficulties(mapset.path().to_string_lossy().into_owned(), vec![write], "2026-12-06T00-00-00-000Z".into()).unwrap();
+
+        assert_eq!(fs::read_to_string(mapset.path().join("hard.osu")).unwrap(), "new");
+        let names: Vec<_> = fs::read_dir(mapset.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names, ["hard.osu"]);
+    }
 }

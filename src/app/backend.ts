@@ -157,7 +157,7 @@ export async function revealMapsetFile(dir: string, name?: string) {
 }
 
 export const writeDifficulties = (dir: string, files: DifficultyWrite[]) =>
-  call<string>("write_difficulties", { dir, files, stamp: new Date().toISOString().replace(/[:.]/g, "-") });
+  call<void>("write_difficulties", { dir, files, stamp: new Date().toISOString().replace(/[:.]/g, "-") });
 
 export async function pickFolder(title: string): Promise<string | null> {
   if (!inTauri) return window.prompt(title);
