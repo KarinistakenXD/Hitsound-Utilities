@@ -21,6 +21,17 @@ export function translate(messages: Messages, key: MessageKey, values: MessageVa
   return text.replace(PLACEHOLDER, (match, name: string) => Object.hasOwn(values, name) ? String(values[name]) : match);
 }
 
+/** Message bases with `.one` and `.other` forms, such as `copier.apply`. */
+export type CountKey = MessageKey extends infer K ? K extends `${infer Base}.other` ? Base : never : never;
+
+/** Picks the plural form for the language, then fills `{count}` and any other values. */
+export function translateCount(language: Language, key: CountKey, count: number, values: MessageValues = {}): string {
+  const form = new Intl.PluralRules(LANGUAGES[language].lang).select(count);
+  const formKey = `${key}.${form}`;
+  const chosen = (Object.hasOwn(english, formKey) ? formKey : `${key}.other`) as MessageKey;
+  return translate(LANGUAGES[language].messages, chosen, { ...values, count });
+}
+
 export function placeholdersOf(text: string): string[] {
   return [...new Set(Array.from(text.matchAll(PLACEHOLDER), ([, name]) => name!))].sort();
 }

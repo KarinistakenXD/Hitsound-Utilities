@@ -29,14 +29,9 @@ import { sameBeatGrid } from "../core/timing";
 import type { DifficultyWrite } from "./backend";
 import { timestamp } from "./format";
 import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
+import { useLanguage } from "./language";
 
-const REASON: Record<DropReason, string> = {
-  "no-note": "no hitobject on this snap",
-  "no-free-note": "chord has no free note",
-  "skin-sample": "skin sample, can't be storyboarded",
-  "missing-file": "sample file not in the folder",
-  "slider-edge-volume": "slider edge keeps the slider's volume",
-};
+const reasonKey = (reason: DropReason) => `copier.reason.${reason}` as const;
 
 // Sounds the target really loses. "no-note" is expected in easier difficulties.
 const lost = (r: CopyResult) => r.report.dropped.filter((d) => d.reason !== "no-note");
@@ -59,6 +54,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
   onOpenEditor: () => void;
   onApply: (files: DifficultyWrite[]) => Promise<void>;
 }) {
+  const { t, tn } = useLanguage();
   const [error, setError] = useState<string | null>(null);
   const { diffs } = loaded;
   const [sourceFile, setSource] = useState(() => {
@@ -136,16 +132,16 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
         disabled={busy}
         onChange={chooseSource}
       />
-      {preset && <Text size="sm" c="dimmed">Review the copy preview before applying it to the selected difficulty.</Text>}
+      {preset && <Text size="sm" c="dimmed">{t("copier.presetNote")}</Text>}
       <Paper className="workbench-panel" withBorder>
         <Table.ScrollContainer minWidth={570} type="native">
         <Table verticalSpacing={6} highlightOnHover>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>Difficulty</Table.Th>
-              <Table.Th w={60} ta="center">Mode</Table.Th>
-              <Table.Th w={90} ta="center">Copy to</Table.Th>
-              <Table.Th>Status</Table.Th>
+              <Table.Th>{t("copier.column.difficulty")}</Table.Th>
+              <Table.Th w={60} ta="center">{t("copier.column.mode")}</Table.Th>
+              <Table.Th w={90} ta="center">{t("copier.column.copyTo")}</Table.Th>
+              <Table.Th>{t("copier.column.status")}</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -163,12 +159,12 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
                   <Table.Td><ModeIcon difficulty={d} /></Table.Td>
                   <Table.Td>
                     <Group justify="center">
-                      <Tooltip label={taiko ? "Taiko hitsounds decide note colour" : "Choose a reference in the same mode"} disabled={!taiko && !differentMode}>
+                      <Tooltip label={taiko ? t("copier.taikoTooltip") : t("copier.sameModeTooltip")} disabled={!taiko && !differentMode}>
                         <Checkbox
                           checked={targets.has(d.file) && !isSource && !taiko && !differentMode && !differentTiming}
                           disabled={busy || isSource || taiko || differentMode || differentTiming}
                           onChange={() => toggleTarget(d.file)}
-                          aria-label={`Copy to ${versionOf(d.map)}`}
+                          aria-label={t("copier.copyTo", { name: versionOf(d.map) })}
                         />
                       </Tooltip>
                     </Group>
@@ -176,10 +172,10 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
                   <Table.Td>
                     {isSource ? (
                       <Text size="sm" c="dimmed">
-                        source
+                        {t("copier.source")}
                       </Text>
                     ) : differentTiming ? (
-                      <Text size="xs" c="orange.3">Timing differs from the reference</Text>
+                      <Text size="xs" c="orange.3">{t("copier.timingDiffers")}</Text>
                     ) : result ? (
                       <ResultSummary result={result} />
                     ) : null}
@@ -193,7 +189,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
       </Paper>
 
       {timingMismatches.size > 0 && (
-        <Text size="xs" c="orange.3" role="status">Copying requires matching timing offsets, BPM and meter.</Text>
+        <Text size="xs" c="orange.3" role="status">{t("copier.timingRequired")}</Text>
       )}
 
       {hasManiaTarget && (
@@ -201,8 +197,8 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
           checked={maniaStoryboard}
           disabled={busy}
           onChange={(e) => setManiaStoryboard(e.currentTarget.checked)}
-          label="Keysound"
-          description="Add the sample to the storyboard if there is no free note."
+          label={t("copier.keysound")}
+          description={t("copier.keysoundDescription")}
         />
       )}
 
@@ -214,35 +210,36 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
           onClick={apply}
         >
           {changed.length === 0
-            ? "Nothing to copy"
-            : `Copy hitsounds to ${changed.length} ${changed.length === 1 ? "difficulty" : "difficulties"}`}
+            ? t("copier.nothing")
+            : tn("copier.apply", changed.length)}
         </Button>
         {!source && (
           <Text size="sm" c="dimmed">
-            Pick the difficulty that holds the hitsounds.
+            {t("copier.pickReference")}
           </Text>
         )}
         {changed.length > 0 && (
-          <Text size="xs" c="orange.2">Make your own backup before copying. This can’t be undone.</Text>
+          <Text size="xs" c="orange.2">{t("copier.backupWarning")}</Text>
         )}
       </Stack>
 
       <DroppedList diffs={diffs} results={results} onOpenEditor={onOpenEditor} />
 
-      {error && <Alert color="red" icon={<IconAlertTriangle />} title="Couldn't copy hitsounds">{error}</Alert>}
+      {error && <Alert color="red" icon={<IconAlertTriangle />} title={t("copier.failed")}>{error}</Alert>}
 
       {done && (
-        <Alert className="panel-enter" color="green" icon={<IconCheck />} title="Hitsounds copied" />
+        <Alert className="panel-enter" color="green" icon={<IconCheck />} title={t("copier.done")} />
       )}
     </Stack>
   );
 }
 
 function ResultSummary({ result }: { result: CopyResult }) {
+  const { t } = useLanguage();
   if (!result.changed)
     return (
       <Text size="sm" c="dimmed">
-        already matches
+        {t("copier.alreadyMatches")}
       </Text>
     );
   const { placed, storyboarded, dropped } = result.report;
@@ -250,14 +247,14 @@ function ResultSummary({ result }: { result: CopyResult }) {
   const noNote = dropped.length - missing;
   return (
     <Group gap={6}>
-      <Badge variant="default">{placed} on hitobjects</Badge>
-      {storyboarded > 0 && <Badge variant="default">{storyboarded} storyboard</Badge>}
+      <Badge variant="default">{t("copier.onHitobjects", { count: placed })}</Badge>
+      {storyboarded > 0 && <Badge variant="default">{t("copier.storyboard", { count: storyboarded })}</Badge>}
       {noNote > 0 && (
         <Badge variant="default" c="dimmed">
-          {noNote} without a note
+          {t("copier.withoutNote", { count: noNote })}
         </Badge>
       )}
-      {missing > 0 && <Badge color="orange">{missing} lost</Badge>}
+      {missing > 0 && <Badge color="orange">{t("copier.lost", { count: missing })}</Badge>}
     </Group>
   );
 }
@@ -267,6 +264,7 @@ function DroppedList({ diffs, results, onOpenEditor }: {
   results: Map<number, CopyResult>;
   onOpenEditor: () => void;
 }) {
+  const { t, tn } = useLanguage();
   const withDrops = [...results].filter(([, r]) => r.report.dropped.length > 0);
   if (withDrops.length === 0) return null;
   return (
@@ -277,11 +275,11 @@ function DroppedList({ diffs, results, onOpenEditor }: {
             <Accordion.Control>
               <Group gap="xs">
                 <DifficultyLabel difficulty={diffs[i]!} />
-                <Text size="sm" c="dimmed">{r.report.dropped.length} sounds not copied</Text>
+                <Text size="sm" c="dimmed">{tn("copier.notCopied", r.report.dropped.length)}</Text>
                 {lost(r).length > 0 && (
                   <Text span c="orange" size="sm">
                     {" "}
-                    ({lost(r).length} lost)
+                    {t("copier.lostParen", { count: lost(r).length })}
                   </Text>
                 )}
               </Group>
@@ -298,7 +296,7 @@ function DroppedList({ diffs, results, onOpenEditor }: {
                           </Anchor>
                         </Table.Td>
                         <Table.Td>{d.sound}</Table.Td>
-                        <Table.Td c={d.reason === "no-note" ? "dimmed" : "orange"}>{REASON[d.reason]}</Table.Td>
+                        <Table.Td c={d.reason === "no-note" ? "dimmed" : "orange"}>{t(reasonKey(d.reason))}</Table.Td>
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
@@ -306,7 +304,7 @@ function DroppedList({ diffs, results, onOpenEditor }: {
               </ScrollArea.Autosize>
               {r.report.dropped.length > 300 && (
                 <Text size="xs" c="dimmed" mt="xs">
-                  and {r.report.dropped.length - 300} more
+                  {t("copier.more", { count: r.report.dropped.length - 300 })}
                  </Text>
               )}
             </Accordion.Panel>

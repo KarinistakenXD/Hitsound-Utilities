@@ -5,6 +5,7 @@ import catchIcon from "./assets/modes/catch.png";
 import maniaIcon from "./assets/modes/mania.png";
 import osuIcon from "./assets/modes/osu.png";
 import taikoIcon from "./assets/modes/taiko.png";
+import { useLanguage } from "./language";
 
 // osu!'s star spectrum. Lift dark colours for readable icons on the app's navy background.
 // See public/third-party/osu-LICENCE.txt for attribution.
@@ -84,11 +85,12 @@ export function DifficultyPicker({ diffs, value, disabled, onChange }: {
   disabled: boolean;
   onChange: (file: string) => void;
 }) {
+  const { t } = useLanguage();
   const selected = diffs.find((difficulty) => difficulty.file === value);
   return (
     <Select
-      label="Reference difficulty"
-      placeholder="Choose a difficulty"
+      label={t("difficulty.reference")}
+      placeholder={t("difficulty.choose")}
       w={300}
       maw="100%"
       value={value ?? null}

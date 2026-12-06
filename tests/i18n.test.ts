@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dictionaryProblems, LANGUAGES, parseLanguage, placeholdersOf, translate } from "../src/app/i18n";
+import { dictionaryProblems, LANGUAGES, parseLanguage, placeholdersOf, translate, translateCount } from "../src/app/i18n";
 
 const english = LANGUAGES["en-us"].messages;
 const thai = LANGUAGES.th.messages;
@@ -23,6 +23,17 @@ describe("translate", () => {
 
   it("leaves a placeholder visible when its value is missing", () => {
     expect(translate(english, "detection.sampleDelay.countdown")).toBe("Resolve the delay file(s) ({seconds}s)");
+  });
+});
+
+describe("translateCount", () => {
+  it("picks the English singular or plural and fills the count", () => {
+    expect(translateCount("en-us", "copier.apply", 1)).toBe("Copy hitsounds to 1 difficulty");
+    expect(translateCount("en-us", "copier.apply", 3)).toBe("Copy hitsounds to 3 difficulties");
+  });
+
+  it("uses Thai's single form for every count", () => {
+    expect(translateCount("th", "copier.apply", 1)).toBe(translateCount("th", "copier.apply", 3).replace("3", "1"));
   });
 });
 

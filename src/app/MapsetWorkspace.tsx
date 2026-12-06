@@ -9,6 +9,7 @@ import { type CopySelection, Copier } from "./Copier";
 import { Detective } from "./Detective";
 import { MapsetModeIcons } from "./DifficultyLabel";
 import { coverFile, MapsetCover } from "./MapsetCover";
+import { useLanguage } from "./language";
 import { MapsetStatus } from "./MapsetStatus";
 import { MapperLink } from "./MapperLink";
 import { Optimize } from "./Optimize";
@@ -38,6 +39,7 @@ export function MapsetWorkspace({
   onWritingChange: (status: "writing" | "finished" | "failed") => void;
   onWritten: () => Promise<void>;
 }) {
+  const { t, tn } = useLanguage();
   const [data, setData] = useState<{ diffs: Difficulty[]; files: string[] } | null>(null);
   const [selection, setSelection] = useState<{ value: CopySelection; revision: number }>();
   const [bouncingTab, setBouncingTab] = useState<string | null>(null);
@@ -164,36 +166,36 @@ export function MapsetWorkspace({
   }
 
   if (error) {
-    return <Stack p="sm" gap="xs">{toolbar}<Alert color="red" title="Couldn't read this mapset">{error} <Button onClick={reload}>Retry</Button></Alert></Stack>;
+    return <Stack p="sm" gap="xs">{toolbar}<Alert color="red" title={t("mapset.readFailed")}>{error} <Button onClick={reload}>{t("mapset.retry")}</Button></Alert></Stack>;
   }
-  if (!data) return <Group p="sm">{toolbar}<Loader size="sm" aria-label="Reading mapset" /></Group>;
-  if (!data.diffs.length) return <Stack p="sm" gap="xs">{toolbar}<Text c="dimmed">No .osu difficulties found in this folder.</Text></Stack>;
+  if (!data) return <Group p="sm">{toolbar}<Loader size="sm" aria-label={t("mapset.reading")} /></Group>;
+  if (!data.diffs.length) return <Stack p="sm" gap="xs">{toolbar}<Text c="dimmed">{t("mapset.noDifficulties")}</Text></Stack>;
 
   const meta = data.diffs[0]!.map.metadata;
   const image = data.diffs.map(({ map }) => coverFile(map, data.files)).find(Boolean);
   const modes = [...new Set(data.diffs.map(({ map }) => modeOf(map)))];
   const busy = externalBusy || loading || writing;
-  const eventNotice = mapsetNotice === "new" ? "New mapset in Songs"
-    : mapsetNotice === "changed" ? "Detected mapset changed" : null;
+  const eventNotice = mapsetNotice === "new" ? t("mapset.noticeNew")
+    : mapsetNotice === "changed" ? t("mapset.noticeChanged") : null;
   const notice = [
     eventNotice,
-    outsideSongs ? "Inspecting outside the configured Songs folder" : null,
+    outsideSongs ? t("mapset.outsideSongs") : null,
   ].filter(Boolean).join(". ");
   const banner = (
-      <section className="workbench-cover" aria-label="Mapset">
+      <section className="workbench-cover" aria-label={t("mapset.region")}>
         <MapsetCover dir={dir} name={image} revision={revision} pickerOpen={pickerOpen} readMedia={readMedia} />
         <div className="cover-copy">
           <Group gap={9} wrap="nowrap">
-            <Title order={2} lineClamp={2}>{meta.get("TitleUnicode") || meta.get("Title") || "Untitled mapset"}</Title>
+            <Title order={2} lineClamp={2}>{meta.get("TitleUnicode") || meta.get("Title") || t("mapset.untitled")}</Title>
             <MapsetModeIcons modes={modes} />
             <MapsetStatus {...mapsetWebId(data.diffs.map(({ map }) => map.metadata))} />
           </Group>
-          <Text size="sm" lineClamp={1}>{meta.get("ArtistUnicode") || meta.get("Artist") || "Unknown artist"}</Text>
+          <Text size="sm" lineClamp={1}>{meta.get("ArtistUnicode") || meta.get("Artist") || t("mapset.unknownArtist")}</Text>
           <MapperLink name={meta.get("Creator")} />
           <Group gap="xs" mt={6}>
             {toolbar}
-            <Text size="xs" className="cover-count">{data.diffs.length} {data.diffs.length === 1 ? "difficulty" : "difficulties"}</Text>
-            {lazer && <Text size="xs" className="cover-count">osu!lazer · Read-only</Text>}
+            <Text size="xs" className="cover-count">{tn("mapset.difficulties", data.diffs.length)}</Text>
+            {lazer && <Text size="xs" className="cover-count">{t("mapset.lazerReadOnly")}</Text>}
           </Group>
         </div>
       </section>
@@ -204,9 +206,9 @@ export function MapsetWorkspace({
       <Stack gap={0}>
         {banner}
         <Group className="workbench-tab-strip" justify="space-between" px="sm" py={3}>
-          <Text size="sm" fw={600} component="h2" m={0}>Detection</Text>
+          <Text size="sm" fw={600} component="h2" m={0}>{t("tabs.detection")}</Text>
           <Button variant="subtle" size="compact-sm" leftSection={<IconFolders size={15} />} onClick={onChooseMapset}>
-            Mapsets
+            {t("tabs.mapsets")}
           </Button>
         </Group>
         <Stack p="sm">
@@ -224,19 +226,19 @@ export function MapsetWorkspace({
           <div className="workbench-nav" data-tab={pickerOpen ? "mapsets" : tab}
             onPointerDown={startTabDrag} onPointerMove={moveTabDrag} onPointerUp={endTabDrag}
             onPointerCancel={endTabDrag} onLostPointerCapture={endTabDrag}>
-            <Tabs.List className="workbench-tabs" aria-label="Hitsound tools">
+            <Tabs.List className="workbench-tabs" aria-label={t("tabs.label")}>
               <Tabs.Tab className="workbench-tab" value="copier" data-bounce={bouncingTab === "copier" || undefined}
-                leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>Copy Hitsound</Tabs.Tab>
+                leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>{t("tabs.copier")}</Tabs.Tab>
               <Tabs.Tab className="workbench-tab" value="detective" data-bounce={bouncingTab === "detective" || undefined}
-                leftSection={<IconScan className="workbench-tab-icon" size={15} aria-hidden />}>Detection</Tabs.Tab>
+                leftSection={<IconScan className="workbench-tab-icon" size={15} aria-hidden />}>{t("tabs.detection")}</Tabs.Tab>
               <Tabs.Tab className="workbench-tab" value="optimize" data-bounce={bouncingTab === "optimize" || undefined}
-                leftSection={<IconArrowsDiagonalMinimize2 className="workbench-tab-icon" size={15} aria-hidden />}>Optimize</Tabs.Tab>
+                leftSection={<IconArrowsDiagonalMinimize2 className="workbench-tab-icon" size={15} aria-hidden />}>{t("tabs.optimize")}</Tabs.Tab>
             </Tabs.List>
             <button type="button" className="workbench-tab mapset-trigger" aria-haspopup="dialog"
               aria-expanded={pickerOpen} aria-description={notice || undefined} title={notice || undefined}
               data-notice={mapsetNotice ?? undefined} onClick={onChooseMapset}>
               <IconFolders key={mapsetNotice ?? "idle"} className="mapset-trigger-icon" size={15} aria-hidden />
-              Mapsets
+              {t("tabs.mapsets")}
               {(mapsetNotice || outsideSongs) && (
                 <span className="mapset-notice-dots" aria-hidden>
                   {mapsetNotice && <span className="mapset-notice-dot" />}
