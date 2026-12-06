@@ -21,7 +21,7 @@ for Apple silicon and Intel). The macOS builds are unsigned.
    Set your Songs folder in **Settings**. Use **Browse mapset folder** for an extracted or standalone mapset.
 2. In **Copy Hitsound**, pick a reference and the targets, review the preview, then apply.
    Targets need the same mode and matching timing. Make your own backup first: the app replaces the files directly.
-   The **Keysound** switch puts leftover mania samples in the storyboard.
+   Extra mania samples on a full chord go into the storyboard. The **Keysound** switch also storyboards samples with no note on their snap.
 3. In **Detection**, review the automatic comparison or pick a reference to find hitsound differences, missing hitobjects,
    storyboarded sounds and missing named samples. Use a timestamp to inspect a finding
    in the osu! editor, or **Resolve this** to open the matching copy preview.

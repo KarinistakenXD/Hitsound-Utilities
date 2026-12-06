@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Mode, parseBeatmap, serializeBeatmap } from "../src/core/beatmap";
 import { copyHitsounds, mergeSampleTiming } from "../src/core/copier";
-import { storyboardSamples } from "../src/core/storyboard";
+import { setStoryboardSamples, storyboardSamples } from "../src/core/storyboard";
 import { playedSounds } from "../src/core/voices";
 import { sampleMap } from "./fixtures";
 
@@ -41,12 +41,29 @@ describe("copyHitsounds", () => {
     expect(objectsOf(target)).toEqual(["64,192,1000,1,0,0:0:0:75:Kick.wav", "320,192,1000,1,0,0:0:0:0:"]);
   });
 
-  it("reports leftovers as dropped when the storyboard is off", () => {
+  it("still storyboards sounds from a full chord when the storyboard is off", () => {
     const source = mania(["64,192,1000,1,0,0:0:0:0:Kick.wav", "192,192,1000,1,0,0:0:0:0:Snare.wav"]);
     const target = mania(["64,192,1000,1,0,0:0:0:0:"]);
     const report = copyHitsounds(source, target, files, { ...opts, storyboardLeftovers: false });
-    expect(report.dropped).toEqual([{ time: 1000, sound: "Snare.wav", reason: "no-free-note" }]);
+    expect(objectsOf(target)).toEqual(["64,192,1000,1,0,0:0:0:0:Kick.wav"]);
+    expect(storyboardSamples(target)).toEqual([{ time: 1000, layer: 0, file: "Snare.wav", volume: 50 }]);
+    expect(report).toMatchObject({ placed: 1, storyboarded: 1, dropped: [] });
+  });
+
+  it("drops sounds with no note on their snap when the storyboard is off", () => {
+    const source = mania(["64,192,1000,1,0,0:0:0:0:Kick.wav", "64,192,1500,1,0,0:0:0:0:Snare.wav"]);
+    const target = mania(["64,192,1000,1,0,0:0:0:0:"]);
+    const report = copyHitsounds(source, target, files, { ...opts, storyboardLeftovers: false });
+    expect(report.dropped).toEqual([{ time: 1500, sound: "Snare.wav", reason: "no-note" }]);
     expect(storyboardSamples(target)).toEqual([]);
+  });
+
+  it("still copies the reference's own storyboard sounds when the storyboard is off", () => {
+    const source = mania(["64,192,1000,1,0,0:0:0:0:Kick.wav"]);
+    setStoryboardSamples(source, [{ time: 2000, layer: 0, file: "Snare.wav", volume: 60 }]);
+    const target = mania(["64,192,1000,1,0,0:0:0:0:"]);
+    copyHitsounds(source, target, files, { ...opts, storyboardLeftovers: false });
+    expect(storyboardSamples(target)).toEqual([{ time: 2000, layer: 0, file: "Snare.wav", volume: 60 }]);
   });
 
   it("keeps a hold note's end time", () => {

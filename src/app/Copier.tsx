@@ -198,7 +198,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
           disabled={busy}
           onChange={(e) => setManiaStoryboard(e.currentTarget.checked)}
           label={t("copier.keysound")}
-          description={t("copier.keysoundDescription")}
+          description={<>{t(maniaStoryboard ? "copier.keysoundOn" : "copier.keysoundOff")}<br />{t("copier.keysoundKept")}</>}
         />
       )}
 

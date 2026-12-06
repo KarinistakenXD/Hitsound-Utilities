@@ -7,8 +7,9 @@ import { canPlayFile, type Edge, edgesOf, sampleNames, type Voice, voiceOf } fro
 export interface CopyOptions {
   // How far apart (ms) a source sound and a target note may be and still match.
   tolerance: number;
-  // Put sounds that have no free note in the target into the storyboard, the usual
-  // keysound workflow for mania. Otherwise they are reported as dropped.
+  // Put sounds with no target note on their snap into the storyboard, the usual keysound
+  // workflow for mania. Otherwise they are reported as dropped. Extra sounds on a full
+  // chord always go into the storyboard.
   storyboardLeftovers: boolean;
 }
 
@@ -19,7 +20,6 @@ export const defaultOptions = (target: Beatmap): CopyOptions => ({
 
 export type DropReason =
   | "no-note" // the target has no note near this time: normal for easier difficulties
-  | "no-free-note" // the chord has fewer notes than the sounds need
   | "skin-sample" // index 0 sounds come from the skin and have no file to storyboard
   | "missing-file"
   | "slider-edge-volume"; // edge placed, but its own index/volume couldn't be kept
@@ -75,8 +75,9 @@ export function copyHitsounds(source: Beatmap, target: Beatmap, files: string[],
       for (const { name, volume } of sampleNames(voice)) {
         // A hitnormal is note feedback; on its own in the storyboard it's a phantom tap.
         if (voice.kind === "sample" && name.includes("-hitnormal")) continue;
-        if (!options.storyboardLeftovers) {
-          report.dropped.push({ time, sound: name, reason: slots.length ? "no-free-note" : "no-note" });
+        // A full chord still keeps its extra sounds; the option only decides sounds with no note at all.
+        if (!options.storyboardLeftovers && !slots.length) {
+          report.dropped.push({ time, sound: name, reason: "no-note" });
           continue;
         }
         if (voice.kind === "sample" && voice.index === 0) {
