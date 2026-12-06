@@ -12,9 +12,13 @@ import { coverFile, MapsetCover } from "./MapsetCover";
 import { useLanguage } from "./language";
 import { MapsetStatus } from "./MapsetStatus";
 import { MapperLink } from "./MapperLink";
+import { clearLight, lightUnderPill, squeezedEdges, squeezeFor } from "./DragSegmented";
 import { Optimize } from "./Optimize";
 import { removeSampleDelay } from "./sample-audio";
 import type { SampleDelayResolution } from "./SampleDelay";
+
+// The held tab pill's width scale in workbench.css.
+const HELD_GROW = 1.08;
 
 // Tool tabs in strip order; the Mapsets trigger takes the slot after the last one.
 const TOOL_TABS = ["copier", "detective", "optimize"];
@@ -86,6 +90,8 @@ export function MapsetWorkspace({
     setTab(value);
   }
 
+  const tabLabels = (nav: HTMLElement) => nav.querySelectorAll<HTMLElement>(".workbench-tab");
+
   function startTabDrag(event: PointerEvent<HTMLDivElement>) {
     if (pickerOpen || !event.isPrimary || event.button !== 0 || tabDrag.current) return;
     if (!(event.target instanceof Element) || !event.target.closest(".workbench-tab[data-active]")) return;
@@ -95,14 +101,27 @@ export function MapsetWorkspace({
     nav.setPointerCapture(event.pointerId);
     tabDrag.current = { pointerId: event.pointerId, startX: event.clientX, offset, width };
     nav.style.setProperty("--tab-drag-offset", `${offset}px`);
+    lightUnderPill(nav, tabLabels(nav), ...squeezedEdges(offset, width, 1, undefined, HELD_GROW));
     nav.dataset.dragging = "";
   }
 
   function moveTabDrag(event: PointerEvent<HTMLDivElement>) {
     const drag = tabDrag.current;
     if (drag?.pointerId !== event.pointerId) return;
-    const offset = Math.max(0, Math.min(TOOL_TABS.length * drag.width, drag.offset + event.clientX - drag.startX));
-    event.currentTarget.style.setProperty("--tab-drag-offset", `${offset}px`);
+    const nav = event.currentTarget;
+    const raw = drag.offset + event.clientX - drag.startX;
+    const max = TOOL_TABS.length * drag.width;
+    const left = Math.max(0, Math.min(max, raw));
+    nav.style.setProperty("--tab-drag-offset", `${left}px`);
+    // Past an end the pill stays pinned there and squashes, harder the further it is pulled.
+    const over = raw < 0 ? -raw : raw > max ? raw - max : 0;
+    const squeeze = squeezeFor(over);
+    nav.style.setProperty("--tab-squeeze-x", String(squeeze));
+    nav.style.setProperty("--tab-squeeze-y", String(1 + (1 - squeeze) * 0.45));
+    const side = over ? (raw < 0 ? "start" : "end") : undefined;
+    if (side) nav.dataset.squeeze = side;
+    else delete nav.dataset.squeeze;
+    lightUnderPill(nav, tabLabels(nav), ...squeezedEdges(left, drag.width, squeeze, side, HELD_GROW));
   }
 
   function endTabDrag(event: PointerEvent<HTMLDivElement>) {
@@ -110,7 +129,9 @@ export function MapsetWorkspace({
     if (drag?.pointerId !== event.pointerId) return;
     tabDrag.current = null;
     delete event.currentTarget.dataset.dragging;
-    event.currentTarget.style.removeProperty("--tab-drag-offset");
+    delete event.currentTarget.dataset.squeeze;
+    clearLight(tabLabels(event.currentTarget));
+    for (const name of ["--tab-drag-offset", "--tab-squeeze-x", "--tab-squeeze-y"]) event.currentTarget.style.removeProperty(name);
     if (event.type === "pointerup" && !pickerOpen) {
       const offset = drag.offset + event.clientX - drag.startX;
       const slot = Math.round(offset / drag.width);

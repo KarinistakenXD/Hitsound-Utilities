@@ -55,7 +55,7 @@ function devApi(): Plugin {
       };
     },
     read_mapset_media: ({ dir, name }) => {
-      if (typeof name !== "string" || /[/\\:]/.test(name) || !/\.(png|jpe?g|webp|wav|ogg)$/i.test(name)) {
+      if (typeof name !== "string" || /[/\\:]/.test(name) || !/\.(png|jpe?g|webp|wav|ogg|mp3)$/i.test(name)) {
         throw new Error("Choose an image or sample file in the mapset folder.");
       }
       const root = realpathSync(dir);

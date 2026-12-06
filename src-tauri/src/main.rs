@@ -219,7 +219,7 @@ fn read_mapset_media(dir: String, name: String) -> Result<tauri::ipc::Response, 
 
 fn is_mapset_media(name: &str) -> bool {
     let extension = Path::new(name).extension().and_then(|value| value.to_str()).unwrap_or_default();
-    matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "wav" | "ogg")
+    matches!(extension.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "wav" | "ogg" | "mp3")
 }
 
 fn read_mapset_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -378,6 +378,7 @@ fn main() {
             read_mapset_media,
             sample_trim::write_trimmed_sample,
             vorbis::decode_vorbis,
+            vorbis::encode_vorbis,
             vorbis::trim_vorbis,
             reveal_mapset_file,
             write_difficulties

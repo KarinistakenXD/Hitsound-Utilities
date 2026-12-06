@@ -67,6 +67,24 @@ describe("describeSample", () => {
   it("keeps only the size of a file it cannot read", () => {
     expect(describeSample("broken.wav", new Uint8Array([1, 2, 3]))).toEqual({ file: "broken.wav", size: 3, format: "unknown" });
   });
+
+  it("recognises the 44-byte blank WAV osu! asks for silent samples", () => {
+    const blank = wave({ frames: [] });
+    expect(blank.length).toBe(44);
+    expect(describeSample("soft-hitnormal.wav", blank)).toEqual({ file: "soft-hitnormal.wav", size: 44, format: "wav", blank: true, durationMs: 0 });
+  });
+
+  it("marks a WAV that holds only silence", () => {
+    expect(describeSample("quiet.wav", wave({ frames: Array.from({ length: 441 }, () => [0]) }))).toMatchObject({ silent: true });
+    expect(describeSample("quiet8.wav", wave({ bits: 8, frames: [[128], [128]] }))).toMatchObject({ silent: true });
+    expect(describeSample("tick.wav", wave({ frames: [[0], [5]] }))).not.toHaveProperty("silent");
+  });
+
+  it("knows an MP3 by its name and header", () => {
+    expect(describeSample("Kick.mp3", new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0]))).toEqual({ file: "Kick.mp3", size: 6, format: "mp3" });
+    expect(describeSample("Kick.mp3", new Uint8Array([0xff, 0xfb, 0x90, 0x00]))).toMatchObject({ format: "mp3" });
+    expect(describeSample("Kick.mp3", new Uint8Array([1, 2, 3]))).toMatchObject({ format: "unknown" });
+  });
 });
 
 describe("sampleHints", () => {

@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Mode } from "../core/beatmap";
+import { type Pcm, pcmFromTransfer, pcmToTransfer } from "../core/sample-pcm";
 
 export interface MapsetFolder {
   name: string;
@@ -124,16 +125,14 @@ export async function readMapsetMedia(dir: string, name: string): Promise<ArrayB
   return res.arrayBuffer();
 }
 
-export async function decodeVorbis(bytes: ArrayBuffer) {
-  const pcm = await invoke<ArrayBuffer>("decode_vorbis", bytes);
-  const header = new DataView(pcm, 0, 8);
-  const sampleRate = header.getUint32(0, true);
-  const count = header.getUint32(4, true);
-  const frames = (pcm.byteLength - 8) / (4 * count);
-  if ((count !== 1 && count !== 2) || !Number.isInteger(frames)) throw new Error("Invalid decoded Vorbis sample.");
-  const channels = Array.from({ length: count }, (_, i) => new Float32Array(pcm, 8 + i * frames * 4, frames));
-  return { sampleRate, channels };
+/** Decodes an Ogg Vorbis sample; Sample delay keeps the default 30 second limit. */
+export async function decodeVorbis(bytes: ArrayBuffer, maxSeconds?: number) {
+  const options = maxSeconds ? { headers: { "x-hsu-max-seconds": String(maxSeconds) } } : undefined;
+  return pcmFromTransfer(await invoke<ArrayBuffer>("decode_vorbis", bytes, options));
 }
+
+export const encodeVorbis = (pcm: Pcm, kbps: number) =>
+  invoke<ArrayBuffer>("encode_vorbis", pcmToTransfer(pcm), { headers: { "x-hsu-bitrate": String(kbps * 1000) } });
 
 export const trimVorbis = (bytes: ArrayBuffer, cutFrame: number) =>
   invoke<ArrayBuffer>("trim_vorbis", bytes, { headers: { "x-hsu-cut-frame": String(cutFrame) } });

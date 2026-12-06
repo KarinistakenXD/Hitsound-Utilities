@@ -6,12 +6,16 @@ import { soundOccurrences } from "./voices";
 export interface SampleInfo {
   file: string;
   size: number;
-  format: "wav" | "ogg" | "unknown";
+  format: "wav" | "ogg" | "mp3" | "unknown";
   encoding?: "pcm" | "float";
   bits?: number;
   rate?: number;
   channels?: number;
   durationMs?: number;
+  /** The 44-byte empty WAV the ranking criteria ask silent samples to use. */
+  blank?: true;
+  /** A WAV whose audio is all silence. */
+  silent?: true;
 }
 
 export type SampleHint = "high-bit-depth" | "high-rate";
@@ -20,17 +24,33 @@ const CD_RATE = 44100;
 
 export function describeSample(file: string, bytes: Uint8Array): SampleInfo {
   const size = bytes.length;
+  if (isBlankWave(bytes)) return { file, size, format: "wav", blank: true, durationMs: 0 };
   const wave = readWaveLayout(bytes);
   if (wave) {
+    const data = bytes.subarray(wave.dataStart, wave.dataStart + wave.dataLength);
+    // 8-bit PCM is unsigned, so its silence is 128; every other encoding is silent at zero bytes.
+    const quiet = wave.blockAlign / wave.channels === 1 && !wave.float ? 128 : 0;
     return {
       file, size, format: "wav", encoding: wave.float ? "float" : "pcm", bits: wave.blockAlign * 8 / wave.channels,
       rate: wave.sampleRate, channels: wave.channels, durationMs: wave.frames / wave.sampleRate * 1000,
+      ...(data.every((byte) => byte === quiet) && { silent: true as const }),
     };
   }
   const ogg = readVorbis(bytes);
   if (ogg) return { file, size, format: "ogg", ...ogg };
+  if (/\.mp3$/i.test(file) && isMp3(bytes)) return { file, size, format: "mp3" };
   return { file, size, format: "unknown" };
 }
+
+function isBlankWave(bytes: Uint8Array) {
+  const text = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  return bytes.length === 44 && text(0) === "RIFF" && text(8) === "WAVE" && text(36) === "data"
+    && new DataView(bytes.buffer, bytes.byteOffset, 44).getUint32(40, true) === 0;
+}
+
+// An ID3 tag, or straight into an MPEG audio frame's sync bits.
+const isMp3 = (bytes: Uint8Array) => (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33)
+  || (bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0);
 
 // The Vorbis identification header sits in the first Ogg page; the last page's granule
 // position counts the decoded frames.
