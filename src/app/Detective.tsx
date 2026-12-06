@@ -2,6 +2,7 @@ import { Accordion, Anchor, Badge, Button, Group, Paper, Stack, Table, Text } fr
 import { useMemo, useState } from "react";
 import { versionOf } from "../core/beatmap";
 import type { Difficulty } from "../core/mapset";
+import { checksSampleDelay } from "../core/skin-sounds";
 import type { CopySelection } from "./Copier";
 import { detectionReference, detectionResults, type DetectionRow, hasDetectionTargets, SPARSE_TARGET_PERCENT } from "./detection-results";
 import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
@@ -47,7 +48,7 @@ export function Detective({ dir, active, loaded: { diffs, files }, busy, onOpenE
     map.general.get("AudioFilename")?.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/, "").toLowerCase() ?? "").join("\0");
   const samples = useMemo(() => {
     const music = new Set(musicNames.split("\0"));
-    return files.filter((file) => /\.(wav|ogg)$/i.test(file) && !music.has(file.toLowerCase()));
+    return files.filter((file) => /\.(wav|ogg)$/i.test(file) && !music.has(file.toLowerCase()) && checksSampleDelay(file));
   }, [files, musicNames]);
 
   return (
