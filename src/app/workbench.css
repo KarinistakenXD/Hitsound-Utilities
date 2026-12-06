@@ -195,13 +195,13 @@
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: min(389px, 100%);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(519px, 100%);
 }
 
 .workbench-tabs {
   display: flex;
-  grid-column: span 2;
+  grid-column: span 3;
   touch-action: pan-y;
   user-select: none;
 }
@@ -277,7 +277,7 @@
   z-index: -1;
   inset-block: 0;
   inset-inline-start: 0;
-  width: calc(100% / 3);
+  width: calc(100% / 4);
   background: var(--mantine-color-apricot-2);
   border-radius: 4px;
   pointer-events: none;
@@ -288,7 +288,8 @@
 }
 
 .workbench-nav[data-tab="detective"] { --tab-offset: 100%; }
-.workbench-nav[data-tab="mapsets"] { --tab-offset: 200%; }
+.workbench-nav[data-tab="optimize"] { --tab-offset: 200%; }
+.workbench-nav[data-tab="mapsets"] { --tab-offset: 300%; }
 
 .workbench-nav[data-dragging]::after {
   background: var(--mantine-color-apricot-7);

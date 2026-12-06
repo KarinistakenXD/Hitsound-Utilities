@@ -3,6 +3,7 @@ export interface WaveLayout {
   channels: number;
   frames: number;
   blockAlign: number;
+  float: boolean;
   dataStart: number;
   dataLength: number;
   fact: number | undefined;
@@ -16,7 +17,7 @@ export function readWaveLayout(bytes: Uint8Array): WaveLayout | null {
   const tag = (offset: number) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
   if (bytes.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE" || view.getUint32(4, true) + 8 !== bytes.length) return null;
 
-  let format: Pick<WaveLayout, "sampleRate" | "channels" | "blockAlign"> | undefined;
+  let format: Pick<WaveLayout, "sampleRate" | "channels" | "blockAlign" | "float"> | undefined;
   let data: Pick<WaveLayout, "dataStart" | "dataLength"> | undefined;
   let fact: number | undefined;
   let offset = 12;
@@ -41,7 +42,7 @@ export function readWaveLayout(bytes: Uint8Array): WaveLayout | null {
       const supported = encoding === 1 && [8, 16, 24, 32].includes(bits)
         || encoding === 3 && [32, 64].includes(bits);
       if (!supported || !channels || !sampleRate || blockAlign !== channels * bits / 8) return null;
-      format = { sampleRate, channels, blockAlign };
+      format = { sampleRate, channels, blockAlign, float: encoding === 3 };
     } else if (name === "data") {
       if (data || !format || !length || length % format.blockAlign !== 0) return null;
       data = { dataStart: start, dataLength: length };

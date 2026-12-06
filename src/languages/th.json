@@ -5,5 +5,22 @@
   "detection.sampleDelay.confirm": "แก้ดีเลย์ของไฟล์เสียง",
   "detection.sampleDelay.countdown": "แก้ดีเลย์ของไฟล์เสียง ({seconds} วินาที)",
   "detection.sampleDelay.backupWarning": "โปรดสำรองไฟล์ด้วยตัวเองก่อนดำเนินการ การเปลี่ยนแปลงนี้ย้อนกลับไม่ได้",
-  "settings.language": "ภาษา"
+  "settings.language": "ภาษา",
+  "optimize.title": "ขนาดไฟล์เสียง",
+  "optimize.readOnly": "อ่านขนาดจากไฟล์เท่านั้น ไม่มีการเปลี่ยนแปลงไฟล์",
+  "optimize.scanning": "กำลังอ่านไฟล์เสียง…",
+  "optimize.empty": "ไม่มีไฟล์เสียง WAV หรือ OGG ในแมพเซ็ตนี้",
+  "optimize.used": "ใช้ในระดับความยาก: {size}",
+  "optimize.unused": "ไม่ได้ถูกอ้างอิง: {size} จาก {count} ไฟล์",
+  "optimize.osbNote": "สตอรีบอร์ด .osb อาจใช้ไฟล์เสียงที่แสดงว่าไม่ได้ถูกอ้างอิง",
+  "optimize.column.file": "ไฟล์",
+  "optimize.column.format": "รูปแบบ",
+  "optimize.column.size": "ขนาด",
+  "optimize.column.notes": "หมายเหตุ",
+  "optimize.mono": "โมโน",
+  "optimize.stereo": "สเตอริโอ",
+  "optimize.unreadable": "อ่านไม่ได้",
+  "optimize.hint.high-bit-depth": "สูงกว่า 16 บิต",
+  "optimize.hint.high-rate": "สูงกว่า 44.1 kHz",
+  "optimize.hint.unused": "ไม่ได้ถูกอ้างอิง"
 }

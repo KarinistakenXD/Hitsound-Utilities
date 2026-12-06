@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
-import { IconDeviceFloppy, IconFolders, IconScan } from "@tabler/icons-react";
+import { IconArrowsDiagonalMinimize2, IconDeviceFloppy, IconFolders, IconScan } from "@tabler/icons-react";
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { modeOf } from "../core/beatmap";
 import { type Difficulty, loadDifficulties } from "../core/mapset";
@@ -11,8 +11,12 @@ import { MapsetModeIcons } from "./DifficultyLabel";
 import { coverFile, MapsetCover } from "./MapsetCover";
 import { MapsetStatus } from "./MapsetStatus";
 import { MapperLink } from "./MapperLink";
+import { Optimize } from "./Optimize";
 import { removeSampleDelay } from "./sample-audio";
 import type { SampleDelayResolution } from "./SampleDelay";
+
+// Tool tabs in strip order; the Mapsets trigger takes the slot after the last one.
+const TOOL_TABS = ["copier", "detective", "optimize"];
 
 type Source = { dir: string; revision: number; lazer?: undefined }
   | { lazer: LazerMapset; dir?: undefined; revision?: undefined };
@@ -84,8 +88,8 @@ export function MapsetWorkspace({
     if (pickerOpen || !event.isPrimary || event.button !== 0 || tabDrag.current) return;
     if (!(event.target instanceof Element) || !event.target.closest(".workbench-tab[data-active]")) return;
     const nav = event.currentTarget;
-    const width = nav.getBoundingClientRect().width / 3;
-    const offset = tab === "detective" ? width : 0;
+    const width = nav.getBoundingClientRect().width / (TOOL_TABS.length + 1);
+    const offset = Math.max(0, TOOL_TABS.indexOf(tab ?? "")) * width;
     nav.setPointerCapture(event.pointerId);
     tabDrag.current = { pointerId: event.pointerId, startX: event.clientX, offset, width };
     nav.style.setProperty("--tab-drag-offset", `${offset}px`);
@@ -95,7 +99,7 @@ export function MapsetWorkspace({
   function moveTabDrag(event: PointerEvent<HTMLDivElement>) {
     const drag = tabDrag.current;
     if (drag?.pointerId !== event.pointerId) return;
-    const offset = Math.max(0, Math.min(2 * drag.width, drag.offset + event.clientX - drag.startX));
+    const offset = Math.max(0, Math.min(TOOL_TABS.length * drag.width, drag.offset + event.clientX - drag.startX));
     event.currentTarget.style.setProperty("--tab-drag-offset", `${offset}px`);
   }
 
@@ -108,8 +112,8 @@ export function MapsetWorkspace({
     if (event.type === "pointerup" && !pickerOpen) {
       const offset = drag.offset + event.clientX - drag.startX;
       const slot = Math.round(offset / drag.width);
-      if (slot >= 2) onChooseMapset();
-      else switchTab(slot === 1 ? "detective" : "copier");
+      if (slot >= TOOL_TABS.length) onChooseMapset();
+      else switchTab(TOOL_TABS[Math.max(0, slot)]!);
     }
   }
 
@@ -226,6 +230,8 @@ export function MapsetWorkspace({
                 leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>Copy Hitsound</Tabs.Tab>
               <Tabs.Tab className="workbench-tab" value="detective" data-bounce={bouncingTab === "detective" || undefined}
                 leftSection={<IconScan className="workbench-tab-icon" size={15} aria-hidden />}>Detection</Tabs.Tab>
+              <Tabs.Tab className="workbench-tab" value="optimize" data-bounce={bouncingTab === "optimize" || undefined}
+                leftSection={<IconArrowsDiagonalMinimize2 className="workbench-tab-icon" size={15} aria-hidden />}>Optimize</Tabs.Tab>
             </Tabs.List>
             <button type="button" className="workbench-tab mapset-trigger" aria-haspopup="dialog"
               aria-expanded={pickerOpen} aria-description={notice || undefined} title={notice || undefined}
@@ -255,6 +261,9 @@ export function MapsetWorkspace({
         <Tabs.Panel value="detective" p="sm" className={tab === "detective" ? "panel-enter" : undefined}>
           <Detective dir={dir} active={tab === "detective"} loaded={data} busy={busy}
             onOpenEditor={onOpenEditor} onResolve={reviewCopy} onResolveDelay={inTauri ? resolveSampleDelays : undefined} />
+        </Tabs.Panel>
+        <Tabs.Panel value="optimize" p="sm" className={tab === "optimize" ? "panel-enter" : undefined}>
+          <Optimize dir={dir} active={tab === "optimize"} loaded={data} />
         </Tabs.Panel>
       </Tabs>
     </Stack>

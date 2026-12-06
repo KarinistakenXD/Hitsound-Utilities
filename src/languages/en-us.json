@@ -5,5 +5,22 @@
   "detection.sampleDelay.confirm": "Resolve the delay file(s)",
   "detection.sampleDelay.countdown": "Resolve the delay file(s) ({seconds}s)",
   "detection.sampleDelay.backupWarning": "Make your own backup before continuing. This can’t be undone.",
-  "settings.language": "Language"
+  "settings.language": "Language",
+  "optimize.title": "Sample sizes",
+  "optimize.readOnly": "Sizes are read from the files. Nothing is changed.",
+  "optimize.scanning": "Reading samples…",
+  "optimize.empty": "No WAV or OGG samples in this mapset.",
+  "optimize.used": "Used by the difficulties: {size}",
+  "optimize.unused": "Not referenced: {size} in {count} file(s)",
+  "optimize.osbNote": "A .osb storyboard can use samples shown as not referenced.",
+  "optimize.column.file": "File",
+  "optimize.column.format": "Format",
+  "optimize.column.size": "Size",
+  "optimize.column.notes": "Notes",
+  "optimize.mono": "Mono",
+  "optimize.stereo": "Stereo",
+  "optimize.unreadable": "Could not read",
+  "optimize.hint.high-bit-depth": "Above 16-bit",
+  "optimize.hint.high-rate": "Above 44.1 kHz",
+  "optimize.hint.unused": "Not referenced"
 }
