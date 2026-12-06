@@ -158,6 +158,28 @@ async fn mapset_headers(songs: String, names: Vec<String>) -> Result<Vec<MapsetF
     }).await.map_err(|error| error.to_string())
 }
 
+/// Folders lazer's File → Edit externally made: the set's copy in the temp folder, named by its
+/// 64-character hash. Lazer imports and removes one when editing is finished.
+fn edit_folders_in(temp: &Path) -> Vec<MapsetFolder> {
+    let Ok(entries) = fs::read_dir(temp) else { return Vec::new() };
+    let mut found: Vec<_> = entries.flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        })
+        .filter_map(|entry| scan_mapset(&entry.path(), true))
+        .collect();
+    found.sort_by(|a, b| b.saved.cmp(&a.saved));
+    found
+}
+
+#[tauri::command]
+async fn lazer_edit_folders() -> Vec<MapsetFolder> {
+    tauri::async_runtime::spawn_blocking(|| edit_folders_in(&std::env::temp_dir())).await.unwrap_or_default()
+}
+
 fn scan_mapset(dir: &Path, include_headers: bool) -> Option<MapsetFolder> {
     let mut saved = None;
     let mut headers = Vec::new();
@@ -231,6 +253,22 @@ fn read_mapset(dir: String) -> Result<Mapset, String> {
 }
 
 const MAX_MEDIA_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The bytes of every file in a folder and its subfolders, as an upload would include them.
+/// Links are not followed.
+fn folder_size(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries.flatten().map(|entry| match entry.file_type() {
+        Ok(kind) if kind.is_dir() => folder_size(&entry.path()),
+        Ok(kind) if kind.is_file() => entry.metadata().map(|meta| meta.len()).unwrap_or(0),
+        _ => 0,
+    }).sum()
+}
+
+#[tauri::command]
+async fn mapset_size(dir: String) -> u64 {
+    tauri::async_runtime::spawn_blocking(move || folder_size(Path::new(&dir))).await.unwrap_or(0)
+}
 
 fn is_root_filename(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(|c: char| matches!(c, '/' | '\\' | ':'))
@@ -407,10 +445,13 @@ fn main() {
             lazer::read_lazer_cover,
             lazer::read_lazer_media,
             read_mapset,
+            mapset_size,
+            lazer_edit_folders,
             read_mapset_media,
             sample_trim::write_trimmed_sample,
             sample_trim::write_converted_sample,
             sample_trim::remove_replaced_sample,
+            sample_trim::delete_unused_sample,
             vorbis::decode_vorbis,
             vorbis::encode_vorbis,
             vorbis::trim_vorbis,
@@ -438,6 +479,34 @@ mod tests {
         fs::write(dir.join("osu!.mapper.cfg"), "BeatmapDirectory = Elsewhere\\My Songs\r\n").unwrap();
         assert_eq!(songs_in_install(&dir).map(|path| path.canonicalize().unwrap()),
             Some(dir.join("Elsewhere").join("My Songs").canonicalize().unwrap()));
+    }
+
+    #[test]
+    fn finds_lazer_edit_folders_by_their_hash_names() {
+        let root = tempfile::tempdir().unwrap();
+        let hash = "a".repeat(64);
+        fs::create_dir(root.path().join(&hash)).unwrap();
+        fs::write(root.path().join(&hash).join("map.osu"), "osu file format v14
+").unwrap();
+        // Not a hash, or a hash folder without a difficulty: ignored.
+        fs::create_dir(root.path().join("osu!")).unwrap();
+        fs::write(root.path().join("osu!").join("map.osu"), "").unwrap();
+        fs::create_dir(root.path().join("b".repeat(64))).unwrap();
+        fs::create_dir(root.path().join("g".repeat(64))).unwrap();
+        fs::write(root.path().join("g".repeat(64)).join("map.osu"), "").unwrap();
+
+        let found = edit_folders_in(root.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, hash);
+    }
+
+    #[test]
+    fn measures_every_file_in_the_mapset_folder() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("song.mp3"), [0u8; 100]).unwrap();
+        fs::create_dir(root.path().join("sb")).unwrap();
+        fs::write(root.path().join("sb").join("bg.png"), [0u8; 40]).unwrap();
+        assert_eq!(folder_size(root.path()), 140);
     }
 
     #[test]

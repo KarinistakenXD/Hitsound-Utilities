@@ -6,11 +6,11 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { inTauri, latestRelease, openProjectLink, type ProjectLink, type ReleaseCheck } from "./backend";
+import { useLanguage } from "./language";
 import { useReducedMotion } from "./motion";
 
 const mac = inTauri && /Macintosh|Mac OS X/.test(navigator.userAgent);
 const windows = inTauri && navigator.userAgent.includes("Windows");
-const cannotOpen = "Couldn't open the link in your browser.";
 
 export function TitleBar({ activity, tools, canBack, canForward, writing, onBack, onForward, onAbout, onSettings, onError }: {
   activity: ReactNode;
@@ -24,18 +24,20 @@ export function TitleBar({ activity, tools, canBack, canForward, writing, onBack
   onSettings: () => void;
   onError: (message: string | null) => void;
 }) {
+  const { t } = useLanguage();
   const dragRegion = mac || windows;
+  const cannotOpen = t("titleBar.cannotOpen");
   return (
     <div className="title-bar" data-macos={mac || undefined}>
       <Group gap={7} wrap="nowrap">
         <Title order={1} size="sm" fw={650} className="title-bar-name" data-tauri-drag-region={dragRegion || undefined}>
           Hitsound Utilities
         </Title>
-        <Group gap={0} wrap="nowrap" role="group" aria-label="Mapset history">
-          <ActionIcon variant="subtle" className="toolbar-button" aria-label="Back to previous mapset"
-            title="Back" disabled={!canBack || writing} onClick={onBack}><IconArrowLeft size={15} /></ActionIcon>
-          <ActionIcon variant="subtle" className="toolbar-button" aria-label="Forward to next mapset"
-            title="Forward" disabled={!canForward || writing} onClick={onForward}><IconArrowRight size={15} /></ActionIcon>
+        <Group gap={0} wrap="nowrap" role="group" aria-label={t("titleBar.history")}>
+          <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("titleBar.backLabel")}
+            title={t("titleBar.back")} disabled={!canBack || writing} onClick={onBack}><IconArrowLeft size={15} /></ActionIcon>
+          <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("titleBar.forwardLabel")}
+            title={t("titleBar.forward")} disabled={!canForward || writing} onClick={onForward}><IconArrowRight size={15} /></ActionIcon>
         </Group>
       </Group>
       <div className="title-bar-center" data-tauri-drag-region={dragRegion || undefined}>
@@ -44,19 +46,19 @@ export function TitleBar({ activity, tools, canBack, canForward, writing, onBack
       <Group gap={3} wrap="nowrap" className="title-bar-actions">
         {tools}
         <ReleaseMenu onError={onError} />
-        <Tooltip label="GitHub repository">
-          <ActionIcon variant="subtle" className="toolbar-button" aria-label="GitHub repository"
+        <Tooltip label={t("titleBar.repository")}>
+          <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("titleBar.repository")}
             onClick={() => { onError(null); void openProjectLink("repository").catch(() => onError(cannotOpen)); }}>
             <IconBrandGithub size={16} />
           </ActionIcon>
         </Tooltip>
-        <Tooltip label="About and credits">
-          <ActionIcon variant="subtle" className="toolbar-button" aria-label="About and credits" onClick={onAbout}>
+        <Tooltip label={t("titleBar.about")}>
+          <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("titleBar.about")} onClick={onAbout}>
             <IconInfoCircle size={16} />
           </ActionIcon>
         </Tooltip>
-        <Tooltip label="Settings">
-          <ActionIcon variant="subtle" className="toolbar-button" aria-label="Settings" onClick={onSettings}>
+        <Tooltip label={t("settings.title")}>
+          <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("settings.title")} onClick={onSettings}>
             <IconSettings size={16} />
           </ActionIcon>
         </Tooltip>
@@ -67,6 +69,7 @@ export function TitleBar({ activity, tools, canBack, canForward, writing, onBack
 }
 
 function ReleaseMenu({ onError }: { onError: (message: string | null) => void }) {
+  const { t } = useLanguage();
   const reducedMotion = useReducedMotion();
   const [result, setResult] = useState<ReleaseCheck | null>(null);
   const [checking, setChecking] = useState(true);
@@ -87,10 +90,10 @@ function ReleaseMenu({ onError }: { onError: (message: string | null) => void })
   useEffect(() => { void check(); }, [check]);
 
   const available = result?.updateAvailable && !failed;
-  const message = checking ? "Checking for updates…"
-    : failed ? "Couldn't check GitHub. Try again in a moment."
-    : available ? `Version ${result.latest} is available.`
-    : result?.latest ? "You're up to date." : "No stable release is published yet.";
+  const message = checking ? t("updates.checking")
+    : failed ? t("updates.failed")
+    : available ? t("updates.available", { version: result.latest ?? "" })
+    : result?.latest ? t("updates.current") : t("updates.none");
 
   return (
     <Popover width={246} position="bottom-end" withinPortal shadow="md" withArrow
@@ -102,7 +105,7 @@ function ReleaseMenu({ onError }: { onError: (message: string | null) => void })
       }}>
       <Popover.Target>
         <ActionIcon variant="subtle" className="toolbar-button release-trigger"
-          aria-label={available ? "Updates available" : "Updates"} title={available ? "Update available" : "Updates"}>
+          aria-label={available ? t("updates.availableLabel") : t("updates.title")} title={available ? t("updates.availableLabel") : t("updates.title")}>
           <IconDownload size={16} />
           {available && <span className="release-dot" aria-hidden />}
         </ActionIcon>
@@ -110,15 +113,15 @@ function ReleaseMenu({ onError }: { onError: (message: string | null) => void })
       <Popover.Dropdown className="workbench-modal">
         <Stack gap="xs">
           <Group justify="space-between">
-            <Text size="sm" fw={600}>Updates</Text>
-            {result && <Text size="xs" c="dimmed">Installed {result.installed}</Text>}
+            <Text size="sm" fw={600}>{t("updates.title")}</Text>
+            {result && <Text size="xs" c="dimmed">{t("updates.installed", { version: result.installed })}</Text>}
           </Group>
           <Text size="xs" role="status">{message}</Text>
-          <Button size="compact-xs" variant="light" disabled={checking} onClick={() => void check()}>Check for updates</Button>
+          <Button size="compact-xs" variant="light" disabled={checking} onClick={() => void check()}>{t("updates.check")}</Button>
           <Button size="compact-xs" variant="subtle" onClick={() => {
             onError(null);
-            void openProjectLink("releases").catch(() => onError(cannotOpen));
-          }}>{available ? "Get it from GitHub" : "GitHub releases"}</Button>
+            void openProjectLink("releases").catch(() => onError(t("titleBar.cannotOpen")));
+          }}>{available ? t("updates.get") : t("updates.releases")}</Button>
         </Stack>
       </Popover.Dropdown>
     </Popover>
@@ -126,6 +129,7 @@ function ReleaseMenu({ onError }: { onError: (message: string | null) => void })
 }
 
 function WindowButtons({ writing, onError }: { writing: boolean; onError: (message: string | null) => void }) {
+  const { t } = useLanguage();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
     const window = getCurrentWindow();
@@ -146,13 +150,13 @@ function WindowButtons({ writing, onError }: { writing: boolean; onError: (messa
   }
 
   return (
-    <Group gap={0} wrap="nowrap" className="title-bar-window" role="group" aria-label="Window controls">
-      <ActionIcon variant="subtle" className="window-button" aria-label="Minimize window" onClick={() => changeWindow("minimize")}>
+    <Group gap={0} wrap="nowrap" className="title-bar-window" role="group" aria-label={t("window.controls")}>
+      <ActionIcon variant="subtle" className="window-button" aria-label={t("window.minimize")} onClick={() => changeWindow("minimize")}>
         <IconMinus size={14} />
       </ActionIcon>
-      <ActionIcon variant="subtle" className="window-button" aria-label={maximized ? "Restore window" : "Maximize window"}
+      <ActionIcon variant="subtle" className="window-button" aria-label={maximized ? t("window.restore") : t("window.maximize")}
         onClick={() => changeWindow("toggleMaximize")}>{maximized ? <IconSquares size={14} /> : <IconSquare size={13} />}</ActionIcon>
-      <ActionIcon variant="subtle" className="window-button window-close" aria-label="Close window"
+      <ActionIcon variant="subtle" className="window-button window-close" aria-label={t("window.close")}
         disabled={writing} onClick={() => changeWindow("close")}><IconX size={15} /></ActionIcon>
     </Group>
   );
@@ -166,6 +170,7 @@ const CREDITS: [ProjectLink, string][] = [
 ];
 
 export function AboutLinks() {
+  const { t } = useLanguage();
   const [error, setError] = useState(false);
   function open(link: ProjectLink) {
     setError(false);
@@ -175,16 +180,16 @@ export function AboutLinks() {
     <Stack gap="sm">
       <div>
         <Text fw={600} size="sm">KarinistakenXD</Text>
-        <Button variant="subtle" size="compact-xs" px={0} onClick={() => open("osu_profile")}>osu! profile</Button>
+        <Button variant="subtle" size="compact-xs" px={0} onClick={() => open("osu_profile")}>{t("about.profile")}</Button>
       </div>
       <div>
-        <Text fw={600} size="sm">Project credits</Text>
+        <Text fw={600} size="sm">{t("about.credits")}</Text>
         <Group gap={5}>
           {CREDITS.map(([link, label]) =>
             <Button key={link} size="compact-xs" variant="default" onClick={() => open(link)}>{label}</Button>)}
         </Group>
       </div>
-      {error && <Text size="xs" c="red.3" role="alert">{cannotOpen}</Text>}
+      {error && <Text size="xs" c="red.3" role="alert">{t("titleBar.cannotOpen")}</Text>}
     </Stack>
   );
 }

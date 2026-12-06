@@ -2,9 +2,10 @@ import { Button, Group, NavLink, ScrollArea, SegmentedControl, Stack, Text, Text
 import { IconFolderOpen, IconSearch } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Mode, modeOf, parseBeatmap } from "../core/beatmap";
-import { inTauri, type LazerCatalog, type LazerCatalogMapset, listLazerMapsets, type MapsetFolder, mapsetHeaders, readLazerCover } from "./backend";
+import { inTauri, type LazerCatalog, type LazerCatalogMapset, lazerEditFolders, listLazerMapsets, type MapsetFolder, mapsetHeaders, readLazerCover } from "./backend";
 import { MapsetModeIcons, MODE_INFO, RulesetIcon } from "./DifficultyLabel";
 import { ago } from "./format";
+import { useLanguage } from "./language";
 import { MapperLink } from "./MapperLink";
 import { coverFile, MapsetCover } from "./MapsetCover";
 import "./mapset-picker.css";
@@ -75,6 +76,18 @@ export function MapsetList({
   open, songs, lazerFolder, mapsets, current, live, selected, selectedLazer, error, busy, openingLazer,
   onSelect, onSelectLazer, onOpenFolder,
 }: Props) {
+  const { t } = useLanguage();
+  // The indexing effect outlives a render, so it reads the current language through this.
+  const text = useRef(t);
+  text.current = t;
+  // Sets open in lazer's Edit externally, looked up each time the picker opens.
+  const [edits, setEdits] = useState<ReturnType<typeof preview>[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    lazerEditFolders().then((found) => { if (current) setEdits(found.map(preview)); }, () => { if (current) setEdits([]); });
+    return () => { current = false; };
+  }, [open]);
   const catalogCache = useRef(new Map<string, ReturnType<typeof preview>>());
   const [catalog, setCatalog] = useState(catalogCache.current);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -132,7 +145,7 @@ export function MapsetList({
       } finally {
         if (mounted) {
           setLoading(false);
-          if (incomplete) setCatalogError("Some details couldn't load. Search by folder or reopen to retry.");
+          if (incomplete) setCatalogError(text.current("picker.incomplete"));
         }
       }
     }
@@ -174,7 +187,7 @@ export function MapsetList({
       && (!filters.length || filters.some((mode) => entry.modes.includes(mode))));
   const indexing = (source !== "lazer" && loading) || (source !== "stable" && loadingLazer);
   const indexError = (source !== "stable" && lazerError) || (source !== "lazer" && catalogError);
-  const status = openingLazer ? "Opening lazer mapset…" : indexing ? "Indexing mapsets…" : indexError;
+  const status = openingLazer ? t("app.openingLazer") : indexing ? t("picker.indexing") : indexError;
 
   function resetResults() {
     setLimit(PAGE_SIZE);
@@ -183,14 +196,14 @@ export function MapsetList({
 
   return (
     <Stack className="mapset-picker-layout" gap="xs">
-      <TextInput type="search" placeholder="Search mapsets" aria-label="Search mapsets" data-autofocus
+      <TextInput type="search" placeholder={t("picker.search")} aria-label={t("picker.search")} data-autofocus
         leftSection={<IconSearch size={16} aria-hidden />} value={query}
         onChange={(event) => { setQuery(event.currentTarget.value); resetResults(); }} />
       <Group gap="xs" justify="space-between">
-        <SegmentedControl<SourceFilter> size="xs" aria-label="Mapset source" value={source}
-          data={[{ value: "all", label: "All" }, { value: "stable", label: "Stable" }, { value: "lazer", label: "Lazer" }]}
+        <SegmentedControl<SourceFilter> size="xs" aria-label={t("picker.source")} value={source}
+          data={[{ value: "all", label: t("picker.all") }, { value: "stable", label: "Stable" }, { value: "lazer", label: "Lazer" }]}
           onChange={(value) => { setSource(value); resetResults(); }} />
-        <Group gap={5} role="group" aria-label="Filter by mode">
+        <Group gap={5} role="group" aria-label={t("picker.modes")}>
           {MODE_INFO.map(({ mode, name }) => (
             <button type="button" key={mode} className="mapset-mode-filter" aria-label={name}
               aria-pressed={filters.includes(mode)} title={name}
@@ -206,14 +219,23 @@ export function MapsetList({
       {error && <Text size="sm" c="red.3" role="alert">{error}</Text>}
       {pinned && (
         <Stack gap={4}>
-          <Text size="xs" className="mapset-current-label">{live ? "Current mapset" : "Latest saved mapset"}</Text>
+          <Text size="xs" className="mapset-current-label">{live ? t("picker.current") : t("picker.latest")}</Text>
           <MapsetCard mapset={pinned} active={pinned.path === selected} pinned busy={busy}
             showSource={source === "all"} onSelect={() => onSelect(pinned.path)} />
         </Stack>
       )}
+      {edits.length > 0 && source !== "stable" && (
+        <Stack gap={4}>
+          <Text size="xs" className="mapset-current-label">{t("picker.lazerEdits")}</Text>
+          {edits.map((mapset) => (
+            <MapsetCard key={mapset.path} mapset={mapset} active={mapset.path === selected} pinned busy={busy}
+              showSource={false} onSelect={() => onSelect(mapset.path)} />
+          ))}
+        </Stack>
+      )}
       <Group gap="xs" justify="space-between" wrap="nowrap">
         <Text size="xs" c="dimmed" className="mapset-results-label">
-          {source === "all" ? "All mapsets" : source === "stable" ? "Stable mapsets" : "Lazer mapsets"}
+          {source === "all" ? t("picker.allMapsets") : source === "stable" ? t("picker.stableMapsets") : t("picker.lazerMapsets")}
         </Text>
         {status && <Text size="xs" c="dimmed" role="status">{status}</Text>}
       </Group>
@@ -227,20 +249,20 @@ export function MapsetList({
               showSource={source === "all"} onSelect={() => onSelect(mapset.path)} />
           ))}
           {matches.length > limit && (
-            <Button variant="subtle" size="xs" onClick={() => setLimit((count) => count + PAGE_SIZE)}>Show more mapsets</Button>
+            <Button variant="subtle" size="xs" onClick={() => setLimit((count) => count + PAGE_SIZE)}>{t("picker.more")}</Button>
           )}
           {!matches.length && (
             <Text size="sm" c="dimmed" py={5} role="status">
-              {indexing ? "Looking for mapsets…" : source === "lazer" && !lazerFolder
-                ? inTauri ? "Find the osu!lazer data folder in Settings." : "Browse your lazer library in the desktop app."
-                : query || filters.length ? "No mapsets match." : "No other mapsets found."}
+              {indexing ? t("picker.looking") : source === "lazer" && !lazerFolder
+                ? inTauri ? t("picker.findLazer") : t("picker.lazerDesktop")
+                : query || filters.length ? t("picker.noMatch") : t("picker.noOthers")}
             </Text>
           )}
         </Stack>
       </ScrollArea>
 
       <Button w="fit-content" size="xs" variant="default" disabled={busy} leftSection={<IconFolderOpen size={16} />} onClick={onOpenFolder}>
-        Browse mapset folder
+        {t("picker.browse")}
       </Button>
     </Stack>
   );
@@ -255,8 +277,9 @@ function MapsetCard({ mapset, active, pinned, busy, showSource, readMedia, onSel
   readMedia?: (id: string) => Promise<ArrayBuffer>;
   onSelect: () => void;
 }) {
+  const { language } = useLanguage();
   const { title, artist, mapper, modes, saved, image, source } = mapset;
-  const detail = artist || ago(saved);
+  const detail = artist || ago(saved, language);
   const sourceName = source === "stable" ? "Stable" : "Lazer";
   const card = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);

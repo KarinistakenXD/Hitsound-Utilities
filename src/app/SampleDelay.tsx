@@ -47,8 +47,8 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
   const eligible = onResolve ? result?.warnings.filter(({ canTrim }) => canTrim).map(({ file }) => file) ?? [] : [];
   const failures = new Map<string, string>(outcome?.failed.map(({ file, message }) => [file, message]));
   const summary = outcome && [
-    outcome.resolved.length ? `${outcome.resolved.length} resolved.` : "",
-    outcome.failed.length ? `${outcome.failed.length} could not be resolved.` : "",
+    outcome.resolved.length ? t("detection.sampleDelay.resolved", { count: outcome.resolved.length }) : "",
+    outcome.failed.length ? t("detection.sampleDelay.notResolved", { count: outcome.failed.length }) : "",
   ].filter(Boolean).join(" ");
 
   useEffect(() => {
@@ -149,24 +149,26 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
         classNames={{ content: "workbench-modal" }} transitionProps={dialogMotion(reducedMotion)}
         styles={{ title: { fontWeight: 600 } }}
         closeOnEscape={!resolving} closeOnClickOutside={!resolving}
-        closeButtonProps={{ disabled: resolving, "aria-label": "Cancel sample delay resolution" }}>
+        closeButtonProps={{ disabled: resolving, "aria-label": t("detection.sampleDelay.cancelLabel") }}>
         <Stack gap="sm">
           {confirmation && (confirmation.files.length === 1 ? (
             <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-              Trim the quiet lead-in from <strong>{confirmation.files[0]}</strong>.
+              {/* The file name stays bold wherever the language puts it in the sentence. */}
+              {t("detection.sampleDelay.trimOne", { file: "\u0000" }).split("\u0000").map((part, index) =>
+                index ? <span key={index}><strong>{confirmation.files[0]}</strong>{part}</span> : part)}
             </Text>
           ) : (
             <Stack gap={4}>
-              <Text size="sm">Trim the quiet lead-in from {confirmation.files.length} samples.</Text>
+              <Text size="sm">{t("detection.sampleDelay.trimMany", { count: confirmation.files.length })}</Text>
               <ScrollArea.Autosize mah={140} type="auto" scrollbars="y">
-                <ul aria-label="Samples to resolve" style={{ margin: 0, paddingInlineStart: 20 }}>
+                <ul aria-label={t("detection.sampleDelay.listLabel")} style={{ margin: 0, paddingInlineStart: 20 }}>
                   {confirmation.files.map((file) => <Text key={file} component="li" size="sm" style={{ overflowWrap: "anywhere" }}>{file}</Text>)}
                 </ul>
               </ScrollArea.Autosize>
             </Stack>
           ))}
           {confirmation?.files.some((file) => /\.ogg$/i.test(file)) &&
-            <Text size="sm">Ogg Vorbis audio will be re-encoded.</Text>}
+            <Text size="sm">{t("detection.sampleDelay.oggNote")}</Text>}
           <Text size="sm" c="orange.2">{t("detection.sampleDelay.backupWarning")}</Text>
           {error && <Text size="sm" c="red.3" role="alert">{error}</Text>}
           <Group justify="flex-end" gap="xs">
@@ -181,28 +183,28 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
         <Accordion.Item value="delay" className="workbench-check">
           <Accordion.Control>
             <Group justify="space-between" gap="xs">
-              <Text size="sm" fw={600}>Sample delay</Text>
+              <Text size="sm" fw={600}>{t("detection.sampleDelay.title")}</Text>
               <Badge variant="light" color={result?.warnings.length ? "orange" : "gray"}>
-                {result ? `${result.warnings.length} possible ${result.warnings.length === 1 ? "delay" : "delays"}` : "Checking…"}
+                {result ? tn("detection.sampleDelay.count", result.warnings.length) : t("detection.sampleDelay.checking")}
               </Badge>
             </Group>
           </Accordion.Control>
           <Accordion.Panel>
             <Stack gap={6}>
-              {!result ? <Text size="sm" c="dimmed" role="status">Scanning hitsound files…</Text> : (
+              {!result ? <Text size="sm" c="dimmed" role="status">{t("detection.sampleDelay.scanning")}</Text> : (
                 <>
                   {result.warnings.length > 0 ? (
                     <>
                       {eligible.length > 0 && (
-                        <Group justify="space-between" gap={6} role="group" aria-label="Sample delay selection">
+                        <Group justify="space-between" gap={6} role="group" aria-label={t("detection.sampleDelay.selection")}>
                           <Group gap={3}>
                             <Button size="compact-xs" variant="subtle" disabled={busy || selected.size === eligible.length}
-                              onClick={() => setSelected(new Set(eligible))}>Select all</Button>
+                              onClick={() => setSelected(new Set(eligible))}>{t("common.selectAll")}</Button>
                             <Button size="compact-xs" variant="subtle" disabled={busy || selected.size === 0}
-                              onClick={() => setSelected(new Set())}>Deselect all</Button>
+                              onClick={() => setSelected(new Set())}>{t("common.deselectAll")}</Button>
                           </Group>
                           <Button size="xs" variant="light" disabled={busy || selected.size === 0} onClick={openConfirmation}>
-                            Resolve selected{selected.size > 0 && ` (${selected.size})`}
+                            {selected.size > 0 ? t("detection.sampleDelay.resolveCount", { count: selected.size }) : t("detection.sampleDelay.resolve")}
                           </Button>
                         </Group>
                       )}
@@ -213,7 +215,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
                               <Group justify="space-between" gap={4}>
                                 <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
                                   {onResolve && canTrim && <Checkbox size="xs" checked={selected.has(file)} disabled={busy}
-                                    aria-label={`Select ${file}`} onChange={(event) => selectFile(file, event.currentTarget.checked)} />}
+                                    aria-label={t("detection.sampleDelay.select", { file })} onChange={(event) => selectFile(file, event.currentTarget.checked)} />}
                                   {dir ? <MapsetFileLink dir={dir} file={file} /> : <Text size="sm">{file}</Text>}
                                 </Group>
                                 <Text size="sm" c="orange.3">{t("detection.sampleDelay.warning", { delay: ms.toFixed(2) })}</Text>
@@ -223,15 +225,15 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
                           ))}
                         </Stack>
                       </ScrollArea.Autosize>
-                      <Text size="xs" c="dimmed">This detection could be wrong. Please check the sample manually.</Text>
+                      <Text size="xs" c="dimmed">{t("detection.sampleDelay.mayBeWrong")}</Text>
                     </>
                   ) : (
                     <Text size="sm" c="dimmed">
-                      {files.length === 0 ? "No WAV or OGG samples in this mapset." :
-                        result.unread === files.length ? "No samples could be checked." : "No possible delays found."}
+                      {files.length === 0 ? t("detection.sampleDelay.noSamples") :
+                        result.unread === files.length ? t("detection.sampleDelay.noneChecked") : t("detection.sampleDelay.none")}
                     </Text>
                   )}
-                  {!!result.unread && <Text size="xs" c="dimmed">{result.unread} could not be checked.</Text>}
+                  {!!result.unread && <Text size="xs" c="dimmed">{t("detection.sampleDelay.unread", { count: result.unread })}</Text>}
                   {summary && <Text size="xs" c="dimmed" role="status">{summary}</Text>}
                 </>
               )}

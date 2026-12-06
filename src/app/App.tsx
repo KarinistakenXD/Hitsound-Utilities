@@ -1,7 +1,7 @@
 import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconBroadcast, IconFolderOpen, IconReload, IconScan, IconX } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
+import { findEditorMapset, isLazerEditFolder, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
   defaultSongsFolder, inTauri, type LazerMapset, type LazerMapsetRequest, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
@@ -27,6 +27,11 @@ import "./workbench.css";
 const SONGS_KEY = "songsFolder";
 const AUTO_KEY = "autoDetectMapset";
 const LAZER_KEY = "showLazerBeatmap";
+const LAZER_ACTIVITY = {
+  "Song select": "lazer.activity.select",
+  Editing: "lazer.activity.editing",
+  Playing: "lazer.activity.playing",
+} as const;
 const LAZER_FOLDER_KEY = "lazerDataFolder";
 const EDITOR_NOTICE_MS = 2_000;
 const RELOAD_NOTICE_MS = 800;
@@ -34,6 +39,9 @@ const RELOAD_NOTICE_MS = 800;
 export function App() {
   const reducedMotion = useReducedMotion();
   const { t } = useLanguage();
+  // Long-lived callbacks read the current language through this, so they never go stale.
+  const text = useRef(t);
+  text.current = t;
   const island = useIsland().current;
   const [songs, setSongs] = useState<string | null>(null);
   const [starting, setStarting] = useState(true);
@@ -122,7 +130,7 @@ export function App() {
       });
       let initialError: string | null = null;
       const list = await recentMapsets(valid).catch((error: unknown) => {
-        initialError = `Could not scan Songs. Retrying in the background. ${String(error)}`;
+        initialError = text.current("app.scanFailed", { error: String(error) });
         return configured.current === valid ? observed.current : [];
       });
       if (configured.current !== valid) setLastEditorFeeds(null);
@@ -218,7 +226,7 @@ export function App() {
       setLatestSaved(latest);
       setSelected((current) => selectRecentMapset(current, list, reason));
     } catch (err) {
-      setScanError(`Songs folder unavailable. Retrying in the background. ${String(err)}`);
+      setScanError(text.current("app.songsUnavailable", { error: String(err) }));
       if (reason === "manual") setSelected((current) => selectRecentMapset(current, [], reason));
     } finally {
       scanBusy.current = false;
@@ -271,7 +279,7 @@ export function App() {
 
   async function chooseSongs() {
     try {
-      const picked = await pickFolder("Choose your osu!stable folder or its Songs folder");
+      const picked = await pickFolder(text.current("app.pickSongs"));
       if (picked) await configureSongs(picked);
     } catch (err) {
       setSettingsError(String(err));
@@ -326,10 +334,10 @@ export function App() {
   async function chooseMapset() {
     setPickerError(null);
     try {
-      const picked = await pickFolder("Select a mapset folder");
+      const picked = await pickFolder(text.current("app.pickMapset"));
       if (!picked) return;
       const mapset = await readMapset(picked);
-      if (!mapset.osu.length) throw new Error("That folder has no .osu difficulties.");
+      if (!mapset.osu.length) throw new Error(text.current("app.noDifficulties"));
       selectMapset(picked);
     } catch (err) {
       setPickerError(String(err));
@@ -356,7 +364,7 @@ export function App() {
 
   async function chooseLazerFolder() {
     try {
-      const path = await pickFolder("Choose the osu!lazer data folder");
+      const path = await pickFolder(text.current("app.pickLazer"));
       if (path && await refreshLazerLibrary(path)) changeLazerFolder(path);
     } catch (error) {
       setSettingsError(String(error));
@@ -407,32 +415,32 @@ export function App() {
   }
 
   const spinning = checking || checkingMap || applying;
-  const activity = applying ? "Updating hitsounds…" : openingLazer ? "Opening osu!lazer mapset…"
-    : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
+  const activity = applying ? t("app.updating") : openingLazer ? t("app.openingLazer")
+    : editorNoticeUntil !== null ? t("app.sendingTimestamp") : null;
   const lazerBeatmap = lazer?.beatmap;
   const lazerStatus = lazer?.activity && lazerBeatmap
-    ? `Lazer · ${lazer.activity}${lazerBeatmap.id <= 0 ? " (last reported)" : ""} · ${lazerBeatmap.name}`
+    ? `Lazer · ${t(LAZER_ACTIVITY[lazer.activity])}${lazerBeatmap.id <= 0 ? ` ${t("lazer.lastReported")}` : ""} · ${lazerBeatmap.name}`
     : null;
   const beatmapId = lazerBeatmap?.id ?? 0;
   const setId = lazerBeatmap?.setId ?? 0;
   const canInspectLazer = inTauri && Boolean(lazerStatus) && beatmapId > 0 && setId > 0;
   const lazerSetup = !songs && inTauri && (showLazer || lazerLibrary.path !== null);
-  const inspectLabel = "Open current osu!lazer mapset in Detection";
+  const inspectLabel = t("lazer.inspect");
   const inspectCurrent = () => { void inspectLazer({ beatmapId, setId }); };
   const returnNotice = pending && (!auto || manualSelection) ? pending : null;
   const workspace = lazerInspection ? { lazer: lazerInspection }
     : selected ? { dir: selected.path, revision: selected.revision } : null;
   const motion = dialogMotion(reducedMotion);
   const mapsetToolbar = (
-    <Group gap={0} wrap="nowrap" className="mapset-toolbar" role="group" aria-label="Mapset actions">
-      <Tooltip label="Reload mapset">
-        <ActionIcon variant="subtle" className="toolbar-button" aria-label="Reload mapset"
+    <Group gap={0} wrap="nowrap" className="mapset-toolbar" role="group" aria-label={t("app.mapsetActions")}>
+      <Tooltip label={t("app.reload")}>
+        <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("app.reload")}
           disabled={spinning || (!songs && !selected)} aria-busy={spinning} onClick={() => refresh("manual")}>
           <IconReload size={16} className={spinning || reloadNotice ? "refresh-spinning" : undefined} />
         </ActionIcon>
       </Tooltip>
-      <Tooltip label="Open mapset folder">
-        <ActionIcon variant="subtle" className="toolbar-button" aria-label="Open mapset folder" disabled={!selected} onClick={showFolder}>
+      <Tooltip label={t("app.openFolder")}>
+        <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("app.openFolder")} disabled={!selected} onClick={showFolder}>
           <IconFolderOpen size={16} />
         </ActionIcon>
       </Tooltip>
@@ -450,13 +458,13 @@ export function App() {
           ) : lazerStatus && (canInspectLazer ? (
             <div className="activity-island activity-switch">
               <button type="button" aria-label={inspectLabel} aria-description={lazerStatus}
-                title={`${lazerStatus} · Open in Detection`} onClick={inspectCurrent}>
+                title={`${lazerStatus} · ${t("lazer.openInDetection")}`} onClick={inspectCurrent}>
                 <IconScan size={14} aria-hidden />
                 <span className="activity-label">{lazerStatus}</span>
               </button>
             </div>
           ) : (
-            <div className="activity-island activity-status" role="status" aria-label="osu!lazer active beatmap" title={lazerStatus}>
+            <div className="activity-island activity-status" role="status" aria-label={t("lazer.activeBeatmap")} title={lazerStatus}>
               <IconBroadcast size={13} aria-hidden />
               <span className="activity-label">{lazerStatus}</span>
             </div>
@@ -477,7 +485,7 @@ export function App() {
           onAbout={() => setModal("about")} onSettings={() => setModal("settings")} onError={setWindowError} />
       </AppShell.Header>
 
-      <Modal opened={modal === "about"} centered onClose={() => setModal(null)} title="About Hitsound Utilities"
+      <Modal opened={modal === "about"} centered onClose={() => setModal(null)} title={t("about.title")}
         classNames={{ content: "workbench-modal" }} transitionProps={motion}>
         <AboutLinks />
       </Modal>
@@ -496,9 +504,9 @@ export function App() {
           }} />
       </Modal>
 
-      <Modal opened={modal === "mapsets"} keepMounted centered size={520} onClose={() => setModal(null)} title="Select a mapset"
+      <Modal opened={modal === "mapsets"} keepMounted centered size={520} onClose={() => setModal(null)} title={t("picker.title")}
         closeOnEscape={!openingLazer} closeOnClickOutside={!openingLazer}
-        closeButtonProps={{ "aria-label": "Close mapset picker", disabled: openingLazer }}
+        closeButtonProps={{ "aria-label": t("picker.close"), disabled: openingLazer }}
         classNames={{ content: "workbench-modal mapset-picker-modal" }}
         overlayProps={{ backgroundOpacity: 0.22 }} transitionProps={{
           ...motion, enterDelay: reducedMotion ? 0 : 150, duration: reducedMotion ? 0 : 320,
@@ -517,16 +525,17 @@ export function App() {
         {windowError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="status">{windowError}</Text>}
         {lazerError && <Text px="sm" pt="xs" size="xs" c="orange.3" role="alert">{lazerError}</Text>}
         {starting ? (
-          <Center h="70vh"><Group gap="xs" role="status"><Loader size="sm" /><Text size="sm">Loading Songs…</Text></Group></Center>
+          <Center h="70vh"><Group gap="xs" role="status"><Loader size="sm" /><Text size="sm">{t("app.loadingSongs")}</Text></Group></Center>
         ) : workspace ? (
           <MapsetWorkspace key={lazerInspection ? `lazer-${lazerInspection.session}` : selected?.path} {...workspace} tab={tab} setTab={setTab}
-            toolbar={lazerInspection ? <Tooltip label="Close Detection preview">
-              <ActionIcon variant="subtle" className="toolbar-button" aria-label="Close Detection preview" onClick={closeLazerMapset}>
+            toolbar={lazerInspection ? <Tooltip label={t("lazer.closePreview")}>
+              <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("lazer.closePreview")} onClick={closeLazerMapset}>
                 <IconX size={16} />
               </ActionIcon>
             </Tooltip> : mapsetToolbar}
             externalBusy={openingLazer || (!lazerInspection && checking)} pickerOpen={modal === "mapsets"}
-            mapsetNotice={mapsetNotice} outsideSongs={Boolean(selected && !isMapsetInSongs(selected.path, songs))}
+            mapsetNotice={mapsetNotice} outsideSongs={Boolean(selected && !isMapsetInSongs(selected.path, songs) && !isLazerEditFolder(selected.path))}
+            lazerEdit={Boolean(selected && isLazerEditFolder(selected.path))}
             onChooseMapset={openPicker} onLoadingChange={setCheckingMap}
             onOpenEditor={() => setEditorNoticeUntil(Date.now() + EDITOR_NOTICE_MS)}
             onWritingChange={(status) => {
@@ -539,14 +548,14 @@ export function App() {
           <Center h="70vh" p="md">
             <Stack align="center" gap="xs">
               <Text c="dimmed">{songs
-                ? checking ? "Scanning Songs…" : scanError ? "The mapset list will retry automatically." : "No mapsets found in this Songs folder."
-                : lazerLibrary.path ? "osu!lazer library found. Search for a beatmap in Mapsets."
-                  : lazerSetup ? "Open the current osu!lazer difficulty from the title bar."
-                  : "Choose your osu!stable Songs folder to start."}</Text>
+                ? checking ? t("app.scanning") : scanError ? t("app.willRetry") : t("app.noMapsets")
+                : lazerLibrary.path ? t("app.lazerFound")
+                  : lazerSetup ? t("app.lazerSetup")
+                  : t("app.chooseSongs")}</Text>
               <Button variant="light" onClick={() => setModal("settings")}>
-                {lazerSetup ? "osu!lazer settings" : "Songs folder settings"}
+                {lazerSetup ? t("app.lazerSettings") : t("app.songsSettings")}
               </Button>
-              <Button variant="subtle" size="xs" onClick={openPicker}>Browse for a mapset</Button>
+              <Button variant="subtle" size="xs" onClick={openPicker}>{t("app.browse")}</Button>
             </Stack>
           </Center>
         )}

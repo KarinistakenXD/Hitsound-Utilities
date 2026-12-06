@@ -33,7 +33,7 @@ type Source = { dir: string; revision: number; lazer?: undefined }
   | { lazer: LazerMapset; dir?: undefined; revision?: undefined };
 
 export function MapsetWorkspace({
-  dir, revision, lazer, tab, setTab, toolbar, externalBusy, pickerOpen, mapsetNotice, outsideSongs,
+  dir, revision, lazer, tab, setTab, toolbar, externalBusy, pickerOpen, mapsetNotice, outsideSongs, lazerEdit,
   onChooseMapset, onOpenEditor, onLoadingChange, onWritingChange, onWritten,
 }: Source & {
   tab: string | null;
@@ -43,6 +43,8 @@ export function MapsetWorkspace({
   pickerOpen: boolean;
   mapsetNotice: "new" | "changed" | null;
   outsideSongs: boolean;
+  /** The folder is lazer's Edit externally copy, which needs Finish in lazer to count. */
+  lazerEdit?: boolean;
   onChooseMapset: () => void;
   onOpenEditor: () => void;
   onLoadingChange: (loading: boolean) => void;
@@ -187,7 +189,7 @@ export function MapsetWorkspace({
   }
 
   async function applyCopy(files: DifficultyWrite[]) {
-    if (!dir) throw new Error("Open an editable mapset folder before copying hitsounds.");
+    if (!dir) throw new Error(t("mapset.needFolder"));
     return writeMapset(async () => {
       await writeDifficulties(dir, files);
       await reload();
@@ -195,11 +197,11 @@ export function MapsetWorkspace({
     });
   }
 
-  async function applyOptimize(changes: SampleChange[], onProgress: (done: number, total: number) => void) {
-    if (!dir || !data) throw new Error("Open an editable mapset folder before applying.");
+  async function applyOptimize(changes: SampleChange[], onProgress: (done: number, total: number) => void, deletions: string[]) {
+    if (!dir || !data) throw new Error(t("mapset.needFolder"));
     const texts = [...data.diffs.map(({ file, text }) => ({ name: file, text })), ...data.osb];
     return writeMapset(async () => {
-      const result = await applySampleChanges(dir, changes, texts, onProgress);
+      const result = await applySampleChanges(dir, changes, texts, onProgress, deletions);
       await reload();
       await onWritten();
       return result;
@@ -207,7 +209,7 @@ export function MapsetWorkspace({
   }
 
   async function resolveSampleDelays(files: string[]) {
-    if (!dir) throw new Error("Open an editable mapset folder before resolving a sample delay.");
+    if (!dir) throw new Error(t("mapset.needFolder"));
     return writeMapset(async () => {
       const result: SampleDelayResolution = { resolved: [], failed: [] };
       for (const file of files) {
@@ -225,7 +227,23 @@ export function MapsetWorkspace({
   }
 
   if (error) {
-    return <Stack p="sm" gap="xs">{toolbar}<Alert color="red" title={t("mapset.readFailed")}>{error} <Button onClick={reload}>{t("mapset.retry")}</Button></Alert></Stack>;
+    // The folder may be gone, such as after deleting the mapset, so another mapset is always one click away.
+    return (
+      <Stack p="sm" gap="xs">
+        {toolbar}
+        <Alert color="red" title={t("mapset.readFailed")}>
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm" style={{ overflowWrap: "anywhere" }}>{error}</Text>
+            <Group gap="xs">
+              <Button size="xs" onClick={reload}>{t("mapset.retry")}</Button>
+              <Button size="xs" variant="default" leftSection={<IconFolders size={15} />} onClick={onChooseMapset}>
+                {t("mapset.chooseAnother")}
+              </Button>
+            </Group>
+          </Stack>
+        </Alert>
+      </Stack>
+    );
   }
   if (!data) {
     // Shaped like the page that is coming, so it settles in rather than popping up.
@@ -299,6 +317,11 @@ export function MapsetWorkspace({
   return (
     <Stack gap={0}>
       {banner}
+      {lazerEdit && (
+        <Alert className="lazer-edit-note" color="pink" variant="light" radius={0} title={t("mapset.lazerEdit.title")}>
+          {t("mapset.lazerEdit.body")}
+        </Alert>
+      )}
       <Tabs value={tab} onChange={switchTab} keepMountedMode="display-none" variant="unstyled">
         <Group className="workbench-tab-strip" gap={0} wrap="nowrap">
           <div className="workbench-nav" data-tab={pickerOpen ? "mapsets" : tab}

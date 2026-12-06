@@ -166,6 +166,18 @@ export function writeConvertedSample(dir: string, file: string, output: string, 
   });
 }
 
+/** Sets open in lazer's File → Edit externally, newest first. */
+export const lazerEditFolders = () => call<MapsetFolder[]>("lazer_edit_folders");
+
+/** The mapset folder's total size, subfolders included. */
+export const mapsetSize = (dir: string) => call<number>("mapset_size", { dir });
+
+/** Deletes an unused sample, if it still holds `original`. */
+export const deleteUnusedSample = (dir: string, file: string, original: ArrayBuffer) =>
+  invoke<void>("delete_unused_sample", new Uint8Array(original), {
+    headers: { "x-hsu-dir": encodeURIComponent(dir), "x-hsu-file": encodeURIComponent(file) },
+  });
+
 /** Deletes `file` once `replacement` exists, if it still holds `original`. */
 export const removeReplacedSample = (dir: string, file: string, replacement: string, original: ArrayBuffer) =>
   invoke<void>("remove_replaced_sample", new Uint8Array(original), {

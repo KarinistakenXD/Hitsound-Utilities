@@ -5,12 +5,13 @@ export function timestamp(ms: number): string {
   return `${pad(Math.floor(t / 60000), 2)}:${pad(Math.floor(t / 1000) % 60, 2)}:${pad(t % 1000, 3)}`;
 }
 
-export function ago(ms: number, now = Date.now()): string {
+/** How long ago, such as "5 min. ago", in the given language. */
+export function ago(ms: number, locale: string, now = Date.now()): string {
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
   const minutes = Math.round((now - ms) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return relative.format(-minutes, "minute");
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return relative.format(-hours, "hour");
   const days = Math.round(hours / 24);
-  return days < 60 ? `${days} days ago` : new Date(ms).toLocaleDateString();
+  return days < 60 ? relative.format(-days, "day") : new Date(ms).toLocaleDateString(locale);
 }

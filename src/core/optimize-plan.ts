@@ -62,3 +62,19 @@ export function planEncode(info: SampleInfo, options: OptimizeOptions, files: Se
   }
   return null;
 }
+
+/** One file's own Optimize settings, chosen from its row; `delete` only for deletable files. */
+export interface FileOverride {
+  options: OptimizeOptions;
+  delete?: boolean;
+}
+
+/** The settings a file uses: its own when set, otherwise the mapset's. */
+export function optionsFor(file: string, options: OptimizeOptions, overrides: Map<string, FileOverride>): OptimizeOptions {
+  return overrides.get(file)?.options ?? options;
+}
+
+/** The deletable files to delete: the mapset choice, unless a file chose for itself. */
+export function deletionsWith(deletable: string[], all: boolean, overrides: Map<string, FileOverride>): string[] {
+  return deletable.filter((file) => overrides.get(file)?.delete ?? all);
+}

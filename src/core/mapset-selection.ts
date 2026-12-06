@@ -40,3 +40,12 @@ export function selectRecentMapset(
   const reload = reason === "manual" || (reason !== "written" && saved !== current.saved);
   return reload || saved !== current.saved ? { ...current, saved, revision: current.revision + Number(reload) } : current;
 }
+
+/**
+ * Whether a folder is lazer's File → Edit externally copy: a folder in the temp directory named
+ * by the set's 64-character hash. Lazer imports it and removes it on Finish editing.
+ */
+export function isLazerEditFolder(path: string) {
+  const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  return /^[0-9a-f]{64}$/i.test(name);
+}

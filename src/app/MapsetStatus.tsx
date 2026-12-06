@@ -1,20 +1,21 @@
 import { Loader, Tooltip } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { type OnlineMapsetStatus, onlineMapsetStatus } from "./backend";
+import { useLanguage } from "./language";
 
 const REFRESH_MS = 5 * 60_000;
-// A solid pill like the website's status badge: short name, description, fill and text colour.
+// A solid pill like the website's status badge: short name, fill and text colour.
 const DARK = "#22201f";
 const STATUS = {
-  ranked: ["Ranked", "Ranked", "#b3ff66", DARK],
-  approved: ["Approved", "Approved", "#b3ff66", DARK],
-  qualified: ["Qualified", "Qualified", "#66ccff", DARK],
-  pending: ["Pending", "Pending", "#ffd966", DARK],
-  wip: ["WIP", "Work in progress", "#ff9966", DARK],
-  loved: ["Loved", "Loved", "#ff66ab", DARK],
-  graveyard: ["Graveyard", "Graveyard", "#111111", "#8a8a8a"],
-  local: ["Local", "Local mapset", "#ff8c1a", DARK],
-  unavailable: ["Unknown", "Online status unavailable", "#3a3a40", "#c4c4cc"],
+  ranked: ["Ranked", "#b3ff66", DARK],
+  approved: ["Approved", "#b3ff66", DARK],
+  qualified: ["Qualified", "#66ccff", DARK],
+  pending: ["Pending", "#ffd966", DARK],
+  wip: ["WIP", "#ff9966", DARK],
+  loved: ["Loved", "#ff66ab", DARK],
+  graveyard: ["Graveyard", "#111111", "#8a8a8a"],
+  local: ["Local", "#ff8c1a", DARK],
+  unavailable: ["Unknown", "#3a3a40", "#c4c4cc"],
 } as const;
 
 export function MapsetStatus({ setId, beatmapId, conflicting }: {
@@ -22,6 +23,7 @@ export function MapsetStatus({ setId, beatmapId, conflicting }: {
   beatmapId?: number;
   conflicting?: boolean;
 }) {
+  const { t } = useLanguage();
   const lookupKey = setId ? `set:${setId}` : beatmapId ? `map:${beatmapId}` : null;
   const [online, setOnline] = useState<{ key: string; status: OnlineMapsetStatus | null }>();
 
@@ -45,10 +47,11 @@ export function MapsetStatus({ setId, beatmapId, conflicting }: {
     };
   }, [lookupKey, setId, beatmapId]);
 
-  if (lookupKey && online?.key !== lookupKey) return <Loader size={14} aria-label="Looking up beatmap status" />;
+  if (lookupKey && online?.key !== lookupKey) return <Loader size={14} aria-label={t("status.looking")} />;
   const status = conflicting ? "unavailable" : lookupKey ? online?.status ?? "unavailable" : "local";
-  const [name, label, fill, text] = STATUS[status];
-  const description = conflicting ? "Different submitted mapset IDs in this folder" : label;
+  const [name, fill, text] = STATUS[status];
+  // Status names stay as osu! shows them; the descriptions are translated.
+  const description = conflicting ? t("status.conflicting") : t(`status.${status}`);
   return (
     <Tooltip label={description}>
       <span role="img" aria-label={description} tabIndex={0} className="mapset-status-pill"

@@ -1,10 +1,11 @@
-import { Accordion, Alert, Badge, Button, Group, List, Loader, Modal, Paper, ScrollArea, Stack, Table, Text } from "@mantine/core";
+import { Accordion, Alert, Anchor, Badge, Button, Group, List, Loader, Modal, Paper, ScrollArea, Stack, Table, Text } from "@mantine/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Difficulty } from "../core/mapset";
 import { describeSample, formatBytes, isSampleUsed, type SampleHint, type SampleInfo, sampleHints, sizeSummary, usedSampleStems } from "../core/sample-size";
-import { bitrateCeiling, currentKbps, type OptimizeOptions, planEncode } from "../core/optimize-plan";
+import { bitrateCeiling, currentKbps, deletionsWith, type FileOverride, type OptimizeOptions, optionsFor, planEncode } from "../core/optimize-plan";
 import { formatCounts as countFormats, formatIssues, noteSampleStems } from "../core/sample-formats";
-import { inTauri, readMapsetMedia } from "./backend";
+import { mappedLength, unusedDeletions, uploadLimit } from "../core/mapset-cleanup";
+import { inTauri, mapsetSize, readMapsetMedia } from "./backend";
 import { canEstimate, useEncodeEstimates } from "./encode-estimates";
 import { useIsland, useIslandActivity } from "./island-state";
 import { useLanguage } from "./language";
@@ -13,6 +14,7 @@ import { type ApplyResult, referenceChanges, type SampleChange } from "./optimiz
 import { dialogMotion } from "./theme";
 import { OptimizeReduce } from "./OptimizeReduce";
 import { ProgressLine } from "./ProgressLine";
+import { UploadLimit } from "./UploadLimit";
 
 interface Row extends SampleInfo {
   hints: SampleHint[];
@@ -28,7 +30,7 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
   loaded: { diffs: Difficulty[]; files: string[]; osb?: { name: string; text: string }[] } | null;
   busy: boolean;
   /** Writes the changes; absent in the browser preview. */
-  onApply?: (changes: SampleChange[], onProgress: (done: number, total: number) => void) => Promise<ApplyResult>;
+  onApply?: (changes: SampleChange[], onProgress: (done: number, total: number) => void, deletions: string[]) => Promise<ApplyResult>;
 }) {
   const { t, tn } = useLanguage();
   const reducedMotion = useReducedMotion();
@@ -81,22 +83,39 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
 
   const summary = rows && sizeSummary(rows.filter((row) => !row.unreadable), used);
 
+  // The whole folder counts toward the upload limit: song, images, video and samples.
+  const [folderBytes, setFolderBytes] = useState<number | null>(null);
+  useEffect(() => {
+    if (!active || !loaded) return;
+    let current = true;
+    mapsetSize(dir).then((bytes) => { if (current) setFolderBytes(bytes); }, () => { if (current) setFolderBytes(null); });
+    return () => { current = false; };
+  }, [active, dir, loaded]);
+  const limit = useMemo(() => uploadLimit(mappedLength(diffs?.map(({ map }) => map) ?? [])), [diffs]);
+
   const [options, setOptions] = useState<OptimizeOptions>({ ogg: "keep", convert: null });
   const lowerFiles = useMemo(() => new Set((files ?? []).map((file) => file.toLowerCase())), [files]);
   const readable = useMemo(() => (rows ?? []).filter((row) => !row.unreadable), [rows]);
-  const plans = useMemo(() => new Map(readable.map((row) => [row.file, planEncode(row, options, lowerFiles)] as const)),
-    [readable, options, lowerFiles]);
+  const texts = useMemo(() => [...(diffs ?? []).map(({ file, text }) => ({ name: file, text })), ...(loaded?.osb ?? [])], [diffs, loaded?.osb]);
+  // Unused samples nothing names can be deleted; deleting one replaces any other change to it.
+  const cleanup = useMemo(() => unusedDeletions(readable, used, texts), [readable, used, texts]);
+  const [deleteUnused, setDeleteUnused] = useState(false);
+  // Files given their own settings from the size table; the rest follow the mapset choices.
+  const [overrides, setOverrides] = useState(() => new Map<string, FileOverride>());
+  const [editing, setEditing] = useState<string | null>(null);
+  const deleting = useMemo(() => {
+    const chosen = new Set(deletionsWith(cleanup.deletable.map(({ file }) => file), deleteUnused, overrides));
+    return cleanup.deletable.filter(({ file }) => chosen.has(file));
+  }, [deleteUnused, cleanup, overrides]);
+  const deletingNames = useMemo(() => new Set(deleting.map(({ file }) => file)), [deleting]);
+  const deletedBytes = deleting.reduce((total, { size }) => total + size, 0);
+  const plans = useMemo(() => new Map(readable.filter((row) => !deletingNames.has(row.file))
+    .map((row) => [row.file, planEncode(row, optionsFor(row.file, options, overrides), lowerFiles)] as const)), [readable, options, overrides, lowerFiles, deletingNames]);
   const estimate = useEncodeEstimates(dir, rows, plans, active);
   const counts = useMemo(() => countFormats(readable), [readable]);
   const ceiling = useMemo(() => bitrateCeiling(readable), [readable]);
   const issues = useMemo(() => formatIssues(readable, noteSampleStems(diffs?.map(({ map }) => map) ?? [])), [readable, diffs]);
-  const convertCounts = useMemo(() => {
-    const count = (to: "ogg" | "wav") => readable.filter((row) => {
-      const plan = planEncode(row, { ogg: "keep", convert: to === "ogg" ? { to, kbps: 128 } : { to } }, lowerFiles);
-      return plan !== null && "to" in plan;
-    }).length;
-    return { ogg: count("ogg"), wav: count("wav") };
-  }, [readable, lowerFiles]);
+  const convertCounts = useMemo(() => convertible(readable, lowerFiles), [readable, lowerFiles]);
 
   // Totals over the files the settings would change. A conversion counts its real size, even
   // when larger; a lower-bitrate OGG that would grow is kept as it is.
@@ -113,6 +132,7 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
     const converting = plan.output !== row.file;
     change.after += "size" in result ? (converting ? result.size : Math.min(result.size, row.size)) : row.size;
   }
+  change.before += deletedBytes;
   const delta = change.after - change.before;
   const estimating = change.planned > 0 && change.done < change.planned && !(change.waiting && !inTauri);
   const reading = !rows && samples.length > 0;
@@ -162,26 +182,29 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
     label: t("optimize.apply.island"), detail: `${applying.done}/${applying.total}`, progress: applying.done / Math.max(1, applying.total),
   });
 
-  const texts = useMemo(() => [...(diffs ?? []).map(({ file, text }) => ({ name: file, text })), ...(loaded?.osb ?? [])], [diffs, loaded?.osb]);
   const renameCount = useMemo(() => (confirming ? referenceChanges(ready, texts).length : 0), [confirming, ready, texts]);
   const toOgg = ready.filter(({ info, target }) => target.to === "ogg" && target.output !== info.file);
   const toWav = ready.filter(({ target }) => target.to === "wav");
   const reencode = ready.filter(({ info, target }) => target.output === info.file);
-  const canApply = Boolean(onApply) && ready.length > 0 && !estimating && !applying && !busy;
+  const pending = ready.length + deleting.length;
+  const canApply = Boolean(onApply) && pending > 0 && !estimating && !applying && !busy;
 
   async function apply() {
     if (!onApply || secondsLeft > 0) return;
     const changes = ready;
+    const removals = deleting.map(({ file }) => file);
     setConfirming(false);
     setOutcome(null);
     setApplyError(null);
-    setApplying({ done: 0, total: changes.length });
+    setApplying({ done: 0, total: changes.length + removals.length });
     try {
-      const result = await onApply(changes, (done, total) => setApplying({ done, total }));
+      const result = await onApply(changes, (done, total) => setApplying({ done, total }), removals);
       setOutcome(result);
+      setDeleteUnused(false);
+      setOverrides(new Map());
       flash(result.failed.length
         ? { label: t("optimize.apply.someFailed"), tone: "warn" }
-        : { label: tn("optimize.apply.done", result.changed), tone: "done" });
+        : { label: tn("optimize.apply.done", result.changed + result.deleted), tone: "done" });
     } catch (error) {
       setApplyError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -198,6 +221,14 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
   }
 
   function describeAfter(row: Row) {
+    if (deletingNames.has(row.file)) {
+      return (
+        <Stack gap={0} align="flex-end">
+          <Text size="sm" c="dimmed">{t("optimize.deleted")}</Text>
+          {sizeChange(row.size, 0)}
+        </Stack>
+      );
+    }
     const plan = plans.get(row.file);
     if (!plan) return <Text size="sm" c="dimmed">—</Text>;
     if ("skip" in plan) {
@@ -252,7 +283,7 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
           <Accordion.Control>
             <Group justify="space-between" gap="xs">
               <Text size="sm" fw={600}>{t("optimize.reduce.title")}</Text>
-              {change.done > 0 && delta !== 0 && (
+              {(change.done > 0 || deleting.length > 0) && delta !== 0 && (
                 <Badge variant="light" color={delta < 0 ? "teal" : "orange"}>
                   {delta < 0 ? t("optimize.saves", { size: formatBytes(-delta) }) : t("optimize.grows", { size: formatBytes(delta) })}
                 </Badge>
@@ -261,18 +292,32 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
           </Accordion.Control>
           <Accordion.Panel>
             <Stack gap="sm">
-              {rows ? <OptimizeReduce options={options} onChange={setOptions} counts={counts} changes={convertCounts} ceiling={ceiling} />
+              {folderBytes !== null && folderBytes > 0 && (
+                <UploadLimit size={folderBytes} limit={limit}
+                  after={change.planned > 0 && change.done < change.planned ? undefined : folderBytes + delta}
+                  onConvert={convertCounts.ogg > 0 && options.convert?.to !== "ogg"
+                    ? () => setOptions((current) => ({ ...current, convert: { to: "ogg", kbps: 128 } })) : undefined}
+                  onDeleteUnused={cleanup.deletable.length > 0 && !deleteUnused ? () => setDeleteUnused(true) : undefined} />
+              )}
+              {rows ? <OptimizeReduce options={options} onChange={setOptions} counts={counts} changes={convertCounts} ceiling={ceiling}
+                unused={{
+                  deletable: cleanup.deletable.length,
+                  bytes: cleanup.deletable.reduce((total, { size }) => total + size, 0),
+                  kept: cleanup.kept,
+                  on: deleteUnused,
+                  onChange: setDeleteUnused,
+                }} />
                 : <Text size="xs" c="dimmed">{t("optimize.scanning")}</Text>}
               {estimating && <ProgressLine value={change.done / change.planned} label={t("optimize.island.estimating")} />}
               {applying && <ProgressLine value={applying.done / Math.max(1, applying.total)} label={t("optimize.apply.island")} />}
               {readable.length > 0 && <Text size="xs" c="dimmed" role="status">
-                {change.planned === 0 ? t("optimize.noChanges")
+                {change.planned === 0 && !deleting.length ? t("optimize.noChanges")
                   : change.waiting && !inTauri ? t("optimize.desktopOnly")
                   : change.done < change.planned ? t("optimize.estimating", { done: change.done, total: change.planned })
                   : t(delta <= 0 ? "optimize.estimate" : "optimize.estimateGrows",
                     { before: formatBytes(change.before), after: formatBytes(change.after), saved: formatBytes(Math.abs(delta)) })}
               </Text>}
-              {ready.length > 0 && (
+              {pending > 0 && (
                 <Group gap="sm">
                   <Button size="xs" disabled={!canApply} loading={Boolean(applying)} onClick={() => setConfirming(true)}>
                     {t("optimize.apply.button")}
@@ -286,6 +331,7 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
                   title={outcome.failed.length ? t("optimize.apply.someFailed") : tn("optimize.apply.done", outcome.changed)}>
                   <Stack gap={4}>
                     <Text size="xs">{t("optimize.apply.summary", { changed: outcome.changed, renamed: outcome.renamed })}</Text>
+                    {outcome.deleted > 0 && <Text size="xs">{tn("optimize.apply.deleted", outcome.deleted)}</Text>}
                     {outcome.kept > 0 && <Text size="xs" c="dimmed">{tn("optimize.apply.kept", outcome.kept)}</Text>}
                     {outcome.failed.map(({ file, message }) => (
                       <Text key={file} size="xs" style={{ overflowWrap: "anywhere" }}><b>{file}</b> {message}</Text>
@@ -337,12 +383,18 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
                           <Table.Tbody>
                             {rows.map((row) => (
                               <Table.Tr key={row.file}>
-                                <Table.Td><Text size="sm" style={{ overflowWrap: "anywhere" }}>{row.file}</Text></Table.Td>
+                                <Table.Td>
+                                  {row.unreadable || row.format === "unknown" || row.blank
+                                    ? <Text size="sm" style={{ overflowWrap: "anywhere" }}>{row.file}</Text>
+                                    : <Anchor component="button" type="button" size="sm" ta="left" style={{ overflowWrap: "anywhere" }}
+                                        title={t("optimize.file.open")} onClick={() => setEditing(row.file)}>{row.file}</Anchor>}
+                                </Table.Td>
                                 <Table.Td><Text size="xs" c="dimmed">{describeFormat(row)}</Text></Table.Td>
                                 <Table.Td ta="right"><Text size="sm" style={{ whiteSpace: "nowrap" }}>{row.unreadable ? "—" : formatBytes(row.size)}</Text></Table.Td>
                                 <Table.Td ta="right">{describeAfter(row)}</Table.Td>
                                 <Table.Td>
                                   <Group gap={4}>
+                                    {overrides.has(row.file) && <Badge size="sm" variant="light" color="blue">{t("optimize.file.own")}</Badge>}
                                     {!isSampleUsed(row.file, used) && <Badge size="sm" variant="light" color="gray">{t("optimize.hint.unused")}</Badge>}
                                     {row.hints.map((hint) => (
                                       <Badge key={hint} size="sm" variant="light" color="orange">{t(`optimize.hint.${hint}`)}</Badge>
@@ -363,6 +415,47 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
         </Accordion.Item>
       </Accordion>
       <Text size="xs" c="dimmed">{t("optimize.readOnly")}</Text>
+      {(() => {
+        const row = readable.find(({ file }) => file === editing);
+        const own = row && overrides.get(row.file);
+        const set = (change: Partial<FileOverride>) => {
+          if (!row) return;
+          setOverrides((current) => new Map(current).set(row.file, {
+            options: optionsFor(row.file, options, current), delete: current.get(row.file)?.delete, ...change,
+          }));
+        };
+        const deletable = row && cleanup.deletable.some(({ file }) => file === row.file);
+        const kept = row ? cleanup.kept.filter(({ file }) => file === row.file) : [];
+        return (
+          <Modal opened={Boolean(row)} centered onClose={() => setEditing(null)} title={row?.file}
+            classNames={{ content: "workbench-modal" }} transitionProps={dialogMotion(reducedMotion)}
+            styles={{ title: { fontWeight: 600, overflowWrap: "anywhere" } }}>
+            {row && (
+              <Stack gap="sm">
+                <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start">
+                  <Text size="xs" c="dimmed">{describeFormat(row)} · {formatBytes(row.size)}</Text>
+                  {describeAfter(row)}
+                </Group>
+                <Text size="xs" c="dimmed">{own ? t("optimize.file.ownNote") : t("optimize.file.mapsetNote")}</Text>
+                <OptimizeReduce options={optionsFor(row.file, options, overrides)} onChange={(next) => set({ options: next })}
+                  counts={countFormats([row])} changes={convertible([row], lowerFiles)} ceiling={bitrateCeiling([row])}
+                  unused={deletable || kept.length ? {
+                    deletable: deletable ? 1 : 0, bytes: row.size, kept,
+                    on: deletingNames.has(row.file), onChange: (on) => set({ delete: on }),
+                  } : undefined} />
+                <Group justify="flex-end" gap="xs">
+                  <Button variant="default" size="xs" disabled={!own} onClick={() => setOverrides((current) => {
+                    const next = new Map(current);
+                    next.delete(row.file);
+                    return next;
+                  })}>{t("optimize.file.reset")}</Button>
+                  <Button size="xs" data-autofocus onClick={() => setEditing(null)}>{t("optimize.file.done")}</Button>
+                </Group>
+              </Stack>
+            )}
+          </Modal>
+        );
+      })()}
       <Modal opened={confirming} centered onClose={() => setConfirming(false)} title={t("optimize.apply.title")}
         classNames={{ content: "workbench-modal" }} transitionProps={dialogMotion(reducedMotion)}>
         <Stack gap="sm">
@@ -373,6 +466,7 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
             {toWav.length > 0 && <List.Item>{tn("optimize.apply.toWav", toWav.length)}</List.Item>}
             {reencode.length > 0 && <List.Item>{tn("optimize.apply.reencode", reencode.length)}</List.Item>}
             {renameCount > 0 && <List.Item>{tn("optimize.apply.renames", renameCount)}</List.Item>}
+            {deleting.length > 0 && <List.Item>{tn("optimize.apply.deletes", deleting.length)}</List.Item>}
           </List>
           {toOgg.length + toWav.length > 0 && <Text size="xs" c="dimmed">{t("optimize.apply.removes")}</Text>}
           <Text size="sm" c="orange.3">{t("optimize.apply.warning")}</Text>
@@ -386,4 +480,13 @@ export function Optimize({ dir, active, loaded, busy, onApply }: {
       </Modal>
     </Stack>
   );
+}
+
+/** How many of the samples each conversion target would change. */
+function convertible(rows: SampleInfo[], lowerFiles: Set<string>) {
+  const count = (to: "ogg" | "wav") => rows.filter((row) => {
+    const plan = planEncode(row, { ogg: "keep", convert: to === "ogg" ? { to, kbps: 128 } : { to } }, lowerFiles);
+    return plan !== null && "to" in plan;
+  }).length;
+  return { ogg: count("ogg"), wav: count("wav") };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findEditorMapset, isMapsetInSongs, selectRecentMapset } from "../src/core/mapset-selection";
+import { findEditorMapset, isLazerEditFolder, isMapsetInSongs, selectRecentMapset } from "../src/core/mapset-selection";
 
 describe("findEditorMapset", () => {
   const file = "Artist - Song (Mapper) [Piano].osu";
@@ -54,5 +54,15 @@ describe("isMapsetInSongs", () => {
     expect(isMapsetInSongs("/home/osu/SongsBackup/Example", "/home/osu/Songs")).toBe(false);
     expect(isMapsetInSongs("/home/osu/songs/Example", "/home/osu/Songs")).toBe(false);
     expect(isMapsetInSongs("/home/Example", null)).toBe(false);
+  });
+});
+
+describe("isLazerEditFolder", () => {
+  it("recognises lazer's Edit externally copy by its hash folder name", () => {
+    const hash = "0123456789abcdef".repeat(4);
+    expect(isLazerEditFolder(["C:", "Users", "me", "AppData", "Local", "Temp", hash].join("\\"))).toBe(true);
+    expect(isLazerEditFolder(`/tmp/${hash.toUpperCase()}/`)).toBe(true);
+    expect(isLazerEditFolder(String.raw`C:\osu!\Songs\123 Artist - Song`)).toBe(false);
+    expect(isLazerEditFolder(`/tmp/${hash.slice(1)}`)).toBe(false);
   });
 });

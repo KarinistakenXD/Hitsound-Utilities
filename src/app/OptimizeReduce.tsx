@@ -1,6 +1,7 @@
 import { Group, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { offeredPresets, type OptimizeOptions } from "../core/optimize-plan";
+import { formatBytes } from "../core/sample-size";
 import { type FormatCounts, type SampleFormat, unifyTargets } from "../core/sample-formats";
 import { BitrateSlider } from "./BitrateSlider";
 import { DragSegmented } from "./DragSegmented";
@@ -61,7 +62,17 @@ function BitratePicker({ value, onChange, keep, label, ceiling }: {
 const FORMAT_ORDER: SampleFormat[] = ["wav", "ogg", "mp3"];
 
 /** Each control appears only when the mapset has samples it applies to. */
-export function OptimizeReduce({ options, onChange, counts, changes, ceiling }: {
+export interface UnusedCleanup {
+  /** Unused samples nothing names, which can be deleted. */
+  deletable: number;
+  bytes: number;
+  /** Unused samples kept because a difficulty or storyboard names them. */
+  kept: { file: string; in: string }[];
+  on: boolean;
+  onChange: (on: boolean) => void;
+}
+
+export function OptimizeReduce({ options, onChange, counts, changes, ceiling, unused }: {
   options: OptimizeOptions;
   onChange: (options: OptimizeOptions) => void;
   counts: FormatCounts;
@@ -69,6 +80,7 @@ export function OptimizeReduce({ options, onChange, counts, changes, ceiling }: 
   changes: Record<"ogg" | "wav", number>;
   /** The highest average bitrate among the OGG samples, if any can be measured. */
   ceiling?: number;
+  unused?: UnusedCleanup;
 }) {
   const { t, tn } = useLanguage();
   const [oggKbps, setOggKbps] = useState(OGG_DEFAULT);
@@ -118,6 +130,29 @@ export function OptimizeReduce({ options, onChange, counts, changes, ceiling }: 
           <Text size="xs" c="dimmed">{t("optimize.ogg.description")}</Text>
           <BitratePicker keep ceiling={ceiling} label={t("optimize.ogg.label")} value={options.ogg}
             onChange={(ogg) => onChange({ ...options, ogg })} />
+        </Stack>
+      )}
+      {unused && (unused.deletable > 0 || unused.kept.length > 0) && (
+        <Stack gap={4}>
+          <Group gap="xs">
+            <Text size="sm" fw={600}>{t("optimize.unusedFiles.label")}</Text>
+            {unused.deletable > 0 && <Text size="xs" c="dimmed">{tn("optimize.files", unused.deletable)} · {formatBytes(unused.bytes)}</Text>}
+          </Group>
+          <Text size="xs" c="dimmed">{t("optimize.unusedFiles.description")}</Text>
+          {unused.deletable > 0 && (
+            <DragSegmented {...SEGMENTED} w="fit-content" aria-label={t("optimize.unusedFiles.label")} value={unused.on ? "delete" : "keep"}
+              data={[
+                { value: "keep", label: t("optimize.format.keep") },
+                { value: "delete", label: tn("optimize.unusedFiles.delete", unused.deletable) },
+              ]}
+              onChange={(next) => unused.onChange(next === "delete")} />
+          )}
+          {unused.kept.length > 0 && (
+            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              {tn("optimize.unusedFiles.kept", unused.kept.length,
+                { files: unused.kept.slice(0, 3).map(({ file, in: where }) => `${file} (${where})`).join(", ") + (unused.kept.length > 3 ? "…" : "") })}
+            </Text>
+          )}
         </Stack>
       )}
     </Stack>

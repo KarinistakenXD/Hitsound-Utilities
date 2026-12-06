@@ -2,6 +2,7 @@ import {
   closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync,
   realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -52,8 +53,17 @@ function devApi(): Plugin {
         osu: files
           .filter((f) => f.toLowerCase().endsWith(".osu"))
           .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") })),
+        osb: files
+          .filter((f) => f.toLowerCase().endsWith(".osb"))
+          .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") })),
       };
     },
+    mapset_size: ({ dir }) => folderSize(dir),
+    lazer_edit_folders: () => readdirSync(tmpdir(), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^[0-9a-f]{64}$/i.test(entry.name))
+      .map((entry) => scanMapset(join(tmpdir(), entry.name), true))
+      .filter((mapset) => mapset !== undefined)
+      .sort((a, b) => b.saved - a.saved),
     read_mapset_media: ({ dir, name }) => {
       if (typeof name !== "string" || /[/\\:]/.test(name) || !/\.(png|jpe?g|webp|wav|ogg|mp3)$/i.test(name)) {
         throw new Error("Choose an image or sample file in the mapset folder.");
@@ -144,6 +154,11 @@ function writePreview(dir: string, files: DifficultyWrite[], stamp: string) {
       throw new Error(`${String(error)} Updated ${applied} of ${files.length} difficulties.`);
     }
   }
+}
+
+function folderSize(dir: string): number {
+  return readdirSync(dir, { withFileTypes: true }).reduce((total, entry) =>
+    total + (entry.isDirectory() ? folderSize(join(dir, entry.name)) : entry.isFile() ? statSync(join(dir, entry.name)).size : 0), 0);
 }
 
 function scanMapset(path: string, includeHeaders: boolean) {

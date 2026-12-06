@@ -157,6 +157,27 @@ fn remove_sample_file(dir: &Path, name: &str, replacement: &str, original: &[u8]
     fs::remove_file(&target).map_err(|error| format!("Could not remove {name}. {error}"))
 }
 
+/// Deletes a sample nothing uses, once the app has checked no difficulty or storyboard names it.
+#[tauri::command]
+pub(super) fn delete_unused_sample(request: Request<'_>) -> Result<(), String> {
+    let dir = header_text(&request, "x-hsu-dir")?;
+    let name = header_text(&request, "x-hsu-file")?;
+    let original = sample_request_bytes(&request, MAX_MEDIA_BYTES)?;
+    delete_sample_file(Path::new(dir.as_ref()), &name, &original)
+}
+
+fn delete_sample_file(dir: &Path, name: &str, original: &[u8]) -> Result<(), String> {
+    let extension = Path::new(name).extension().and_then(|ext| ext.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if !dir.is_absolute() || !is_root_filename(name) || !matches!(extension.as_str(), "wav" | "ogg" | "mp3") {
+        return Err("Choose a sample in an editable mapset folder.".into());
+    }
+    let root = fs::canonicalize(dir).map_err(|error| error.to_string())?;
+    let target = root.join(name);
+    check_unchanged(&root, &target, original)?;
+    check_song_files(&root, name, &target)?;
+    fs::remove_file(&target).map_err(|error| format!("Could not delete {name}. {error}"))
+}
+
 fn check_song_files(root: &Path, name: &str, target: &Path) -> Result<(), String> {
     let mut has_difficulty = false;
     let name = name.to_lowercase();
@@ -252,6 +273,24 @@ mod tests {
         remove_sample_file(&mapset, "clap.wav", "clap.ogg", ORIGINAL).unwrap();
         assert!(!mapset.join("clap.wav").exists());
         assert!(mapset.join("clap.ogg").exists());
+    }
+
+    #[test]
+    fn deletes_an_unused_sample_only_while_it_is_unchanged_and_not_the_song() {
+        let root = tempfile::tempdir().unwrap();
+        let mapset = mapset(root.path());
+        fs::write(mapset.join("song.wav"), ORIGINAL).unwrap();
+        fs::write(mapset.join("spare.wav"), ORIGINAL).unwrap();
+
+        assert!(delete_sample_file(&mapset, "song.wav", ORIGINAL).unwrap_err().contains("song file"));
+        assert!(delete_sample_file(&mapset, "spare.wav", TRIMMED).unwrap_err().contains("changed"));
+        assert!(delete_sample_file(&mapset, "Hard.osu", ORIGINAL).is_err());
+        assert!(delete_sample_file(&mapset, "../spare.wav", ORIGINAL).is_err());
+        assert!(mapset.join("spare.wav").exists());
+
+        delete_sample_file(&mapset, "spare.wav", ORIGINAL).unwrap();
+        assert!(!mapset.join("spare.wav").exists());
+        assert!(mapset.join("song.wav").exists());
     }
 
     #[test]

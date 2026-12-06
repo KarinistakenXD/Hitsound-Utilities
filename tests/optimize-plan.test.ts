@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bitrateCeiling, currentKbps, offeredPresets, planEncode, wavSize } from "../src/core/optimize-plan";
+import { bitrateCeiling, currentKbps, deletionsWith, type FileOverride, offeredPresets, optionsFor, planEncode, wavSize } from "../src/core/optimize-plan";
 import type { SampleInfo } from "../src/core/sample-size";
 
 const ogg = (kbps: number): SampleInfo => ({ file: "Kick.ogg", size: kbps * 1000 / 8 * 2, format: "ogg", rate: 44100, channels: 2, durationMs: 2000 });
@@ -80,5 +80,24 @@ describe("offeredPresets", () => {
     expect(offeredPresets([192, 160, 128], 170)).toEqual([160, 128]);
     expect(offeredPresets([192, 160, 128], undefined)).toEqual([192, 160, 128]);
     expect(offeredPresets([192, 160, 128], 100)).toEqual([]);
+  });
+});
+
+describe("per-file settings", () => {
+  const mapset = { ogg: "keep" as const, convert: { to: "ogg" as const, kbps: 128 } };
+  const own: FileOverride = { options: { ogg: 96, convert: null } };
+  const overrides = new Map<string, FileOverride>([["kick.wav", own], ["spare.wav", { options: mapset, delete: false }], ["old.ogg", { options: mapset, delete: true }]]);
+
+  it("uses a file's own settings and the mapset's for the rest", () => {
+    expect(optionsFor("kick.wav", mapset, overrides)).toBe(own.options);
+    expect(optionsFor("clap.wav", mapset, overrides)).toBe(mapset);
+  });
+
+  it("lets a file keep or delete itself whatever the mapset choice", () => {
+    const deletable = ["spare.wav", "old.ogg", "x.wav"];
+    expect(deletionsWith(deletable, true, overrides)).toEqual(["old.ogg", "x.wav"]);
+    expect(deletionsWith(deletable, false, overrides)).toEqual(["old.ogg"]);
+    // A file that isn't deletable is never deleted, even if it was marked before.
+    expect(deletionsWith(["x.wav"], false, overrides)).toEqual([]);
   });
 });

@@ -2,8 +2,8 @@ import { pcmToWave16 } from "../core/sample-pcm";
 import { renameSampleReferences } from "../core/sample-rename";
 import type { SampleInfo } from "../core/sample-size";
 import {
-  type DifficultyWrite, encodeVorbis, readMapsetMedia, removeReplacedSample, writeConvertedSample, writeDifficulties,
-  writeTrimmedSample,
+  deleteUnusedSample, type DifficultyWrite, encodeVorbis, readMapsetMedia, removeReplacedSample, writeConvertedSample,
+  writeDifficulties, writeTrimmedSample,
 } from "./backend";
 import { pcmFromBytes, type Target } from "./encode-estimates";
 
@@ -20,6 +20,8 @@ export interface ApplyResult {
   failed: { file: string; message: string }[];
   /** Difficulty and storyboard files whose sample names were updated. */
   renamed: number;
+  /** Unused samples deleted. */
+  deleted: number;
 }
 
 type Text = { name: string; text: string };
@@ -43,13 +45,24 @@ export function referenceChanges(changes: SampleChange[], texts: Text[]): Diffic
  * file is only removed once nothing names it any more. Nothing is backed up.
  */
 export async function applySampleChanges(dir: string, changes: SampleChange[], texts: Text[],
-  onProgress: (done: number, total: number) => void): Promise<ApplyResult> {
-  const result: ApplyResult = { changed: 0, kept: 0, failed: [], renamed: 0 };
+  onProgress: (done: number, total: number) => void, deletions: string[] = []): Promise<ApplyResult> {
+  const result: ApplyResult = { changed: 0, kept: 0, failed: [], renamed: 0, deleted: 0 };
   const converted: { change: SampleChange; original: ArrayBuffer }[] = [];
   const conversions = changes.filter(({ info, target }) => target.output !== info.file).length;
-  const total = changes.length + (conversions ? 1 + conversions : 0);
+  const total = deletions.length + changes.length + (conversions ? 1 + conversions : 0);
   let done = 0;
   const step = () => onProgress(++done, total);
+
+  // Unused samples go first; the app already checked that nothing names them.
+  for (const file of deletions) {
+    try {
+      await deleteUnusedSample(dir, file, await readMapsetMedia(dir, file));
+      result.deleted++;
+    } catch (error) {
+      result.failed.push({ file, message: message(error) });
+    }
+    step();
+  }
 
   for (const change of changes) {
     const { info, target } = change;
