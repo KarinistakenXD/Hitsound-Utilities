@@ -1,0 +1,9 @@
+{
+  "common.cancel": "Cancel",
+  "detection.sampleDelay.warning": "Seems delayed by {delay} ms",
+  "detection.sampleDelay.resolveTitle": "Resolve sample delay?",
+  "detection.sampleDelay.confirm": "Resolve the delay file(s)",
+  "detection.sampleDelay.countdown": "Resolve the delay file(s) ({seconds}s)",
+  "detection.sampleDelay.backupWarning": "Make your own backup before continuing. This can’t be undone.",
+  "settings.language": "Language"
+}

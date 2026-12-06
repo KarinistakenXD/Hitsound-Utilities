@@ -1,4 +1,4 @@
-import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { useReducedMotion } from "@mantine/hooks";
 import { IconBroadcast, IconFolderOpen, IconReload, IconScan, IconX } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +8,8 @@ import {
   defaultSongsFolder, inTauri, type LazerMapset, type LazerMapsetRequest, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
   resolveLazerLibrary, resolveSongsFolder, revealMapsetFile, toggleFullscreen,
 } from "./backend";
+import { type Language, LANGUAGES } from "./i18n";
+import { useLanguage } from "./language";
 import { useLazerFeed } from "./lazer-feed";
 import { dialogMotion } from "./theme";
 import { useMapsetFeed } from "./mapset-feed";
@@ -29,6 +31,7 @@ const RELOAD_NOTICE_MS = 800;
 
 export function App() {
   const reducedMotion = useReducedMotion();
+  const { language, setLanguage, t } = useLanguage();
   const [songs, setSongs] = useState<string | null>(null);
   const [starting, setStarting] = useState(true);
   const [recent, setRecent] = useState<MapsetFolder[]>([]);
@@ -478,6 +481,12 @@ export function App() {
       <Modal opened={modal === "settings"} centered onClose={() => setModal(null)} title="Settings"
         classNames={{ content: "workbench-modal" }} transitionProps={motion}>
         <Stack gap="md">
+          <Stack gap={5}>
+            <Text fw={600} size="sm" id="language-label">{t("settings.language")}</Text>
+            <SegmentedControl<Language> size="xs" w="fit-content" aria-labelledby="language-label" value={language}
+              data={(Object.keys(LANGUAGES) as Language[]).map((value) => ({ value, label: <span lang={LANGUAGES[value].lang}>{LANGUAGES[value].name}</span> }))}
+              onChange={setLanguage} />
+          </Stack>
           <div>
             <Text fw={600} size="sm">osu!stable Songs folder</Text>
             <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{songs ?? localStorage.getItem(SONGS_KEY) ?? "No Songs folder configured."}</Text>

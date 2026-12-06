@@ -1,0 +1,9 @@
+{
+  "common.cancel": "ยกเลิก",
+  "detection.sampleDelay.warning": "เสียงนี้อาจดีเลย์ {delay} มิลลิวินาที",
+  "detection.sampleDelay.resolveTitle": "แก้ดีเลย์ของเสียงตัวอย่างหรือไม่?",
+  "detection.sampleDelay.confirm": "แก้ดีเลย์ของไฟล์เสียง",
+  "detection.sampleDelay.countdown": "แก้ดีเลย์ของไฟล์เสียง ({seconds} วินาที)",
+  "detection.sampleDelay.backupWarning": "โปรดสำรองไฟล์ด้วยตัวเองก่อนดำเนินการ การเปลี่ยนแปลงนี้ย้อนกลับไม่ได้",
+  "settings.language": "ภาษา"
+}

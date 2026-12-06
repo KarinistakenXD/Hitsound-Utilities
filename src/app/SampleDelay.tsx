@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { DELAY_TARGET_MS } from "../core/sample-delay";
 import { readMapsetMedia } from "./backend";
 import { MapsetFileLink } from "./MapsetFileLink";
+import { useLanguage } from "./language";
 import { inspectSample } from "./sample-audio";
 import { dialogMotion } from "./theme";
 
 const CONFIRM_SECONDS = 3;
-const CONFIRM_LABEL = "Resolve the delay file(s)";
 
 interface ScanResult {
   warnings: { file: string; ms: number; canTrim: boolean }[];
@@ -31,6 +31,8 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
   onResolve?: ResolveSampleDelays;
 }) {
   const reducedMotion = useReducedMotion();
+  const { t } = useLanguage();
+  const confirmLabel = t("detection.sampleDelay.confirm");
   const [result, setResult] = useState<ScanResult | null>(null);
   const [selected, setSelected] = useState(() => new Set<string>());
   const [confirmation, setConfirmation] = useState<{ files: string[]; readyAt: number | null } | null>(null);
@@ -140,7 +142,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
 
   return (
     <>
-      <Modal opened={readyAt !== null} onClose={closeConfirmation} title="Resolve sample delay?" centered size="sm"
+      <Modal opened={readyAt !== null} onClose={closeConfirmation} title={t("detection.sampleDelay.resolveTitle")} centered size="sm"
         classNames={{ content: "workbench-modal" }} transitionProps={dialogMotion(reducedMotion)}
         styles={{ title: { fontWeight: 600 } }}
         closeOnEscape={!resolving} closeOnClickOutside={!resolving}
@@ -162,12 +164,12 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
           ))}
           {confirmation?.files.some((file) => /\.ogg$/i.test(file)) &&
             <Text size="sm">Ogg Vorbis audio will be re-encoded.</Text>}
-          <Text size="sm" c="orange.2">Make your own backup before continuing. This can’t be undone.</Text>
+          <Text size="sm" c="orange.2">{t("detection.sampleDelay.backupWarning")}</Text>
           {error && <Text size="sm" c="red.3" role="alert">{error}</Text>}
           <Group justify="flex-end" gap="xs">
-            <Button variant="default" size="xs" data-autofocus disabled={resolving} onClick={closeConfirmation}>Cancel</Button>
-            <Button size="xs" aria-label={CONFIRM_LABEL} loading={resolving} disabled={busy || secondsLeft > 0} onClick={confirmResolution}>
-              {CONFIRM_LABEL}{secondsLeft > 0 && <Text span size="inherit" c="dimmed" ms={5} aria-hidden>({secondsLeft}s)</Text>}
+            <Button variant="default" size="xs" data-autofocus disabled={resolving} onClick={closeConfirmation}>{t("common.cancel")}</Button>
+            <Button size="xs" aria-label={confirmLabel} loading={resolving} disabled={busy || secondsLeft > 0} onClick={confirmResolution}>
+              {secondsLeft > 0 ? t("detection.sampleDelay.countdown", { seconds: secondsLeft }) : confirmLabel}
             </Button>
           </Group>
         </Stack>
@@ -211,7 +213,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
                                     aria-label={`Select ${file}`} onChange={(event) => selectFile(file, event.currentTarget.checked)} />}
                                   {dir ? <MapsetFileLink dir={dir} file={file} /> : <Text size="sm">{file}</Text>}
                                 </Group>
-                                <Text size="sm" c="orange.3">Seems delayed by {ms.toFixed(2)} ms</Text>
+                                <Text size="sm" c="orange.3">{t("detection.sampleDelay.warning", { delay: ms.toFixed(2) })}</Text>
                               </Group>
                               {failures.has(file) && <Text size="xs" c="red.3" style={{ overflowWrap: "anywhere" }}>{failures.get(file)}</Text>}
                             </Stack>
