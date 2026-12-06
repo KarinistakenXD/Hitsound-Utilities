@@ -1,10 +1,11 @@
 import { Accordion, Badge, Button, Checkbox, Group, Modal, ScrollArea, Stack, Text } from "@mantine/core";
-import { useReducedMotion } from "@mantine/hooks";
 import { useEffect, useRef, useState } from "react";
 import { DELAY_TARGET_MS } from "../core/sample-delay";
 import { readMapsetMedia } from "./backend";
 import { MapsetFileLink } from "./MapsetFileLink";
+import { useIsland } from "./island-state";
 import { useLanguage } from "./language";
+import { useReducedMotion } from "./motion";
 import { inspectSample } from "./sample-audio";
 import { dialogMotion } from "./theme";
 
@@ -31,7 +32,8 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
   onResolve?: ResolveSampleDelays;
 }) {
   const reducedMotion = useReducedMotion();
-  const { t } = useLanguage();
+  const { t, tn } = useLanguage();
+  const { flash } = useIsland();
   const confirmLabel = t("detection.sampleDelay.confirm");
   const [result, setResult] = useState<ScanResult | null>(null);
   const [selected, setSelected] = useState(() => new Set<string>());
@@ -130,6 +132,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
       const resolution = await onResolve(confirmation.files);
       const resolved = new Set(resolution.resolved);
       setOutcome(resolution);
+      if (resolution.resolved.length) flash({ label: tn("island.delayFixed", resolution.resolved.length) });
       setSelected(new Set(resolution.failed.map(({ file }) => file)));
       setResult((previous) => previous && { ...previous, warnings: previous.warnings.filter(({ file }) => !resolved.has(file)) });
       closeConfirmation();

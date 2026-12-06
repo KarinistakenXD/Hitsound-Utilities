@@ -2,7 +2,6 @@
 // In a plain browser (`npm run dev` without Tauri) the same calls go to a small dev
 // server in vite.config.ts, so the UI can be worked on and tested in any browser.
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Mode } from "../core/beatmap";
 import { type Pcm, pcmFromTransfer, pcmToTransfer } from "../core/sample-pcm";
@@ -19,6 +18,8 @@ export interface MapsetFolder {
 export interface MapsetFiles {
   files: string[];
   osu: { name: string; text: string }[];
+  /** Storyboard scripts; absent from lazer mapsets and older preview servers. */
+  osb?: { name: string; text: string }[];
 }
 
 export interface LazerMapset extends MapsetFiles {
@@ -150,6 +151,31 @@ export function writeTrimmedSample(dir: string, file: string, original: ArrayBuf
   });
 }
 
+/** Writes `converted` as `output` beside `file`, which must still hold `original`. */
+export function writeConvertedSample(dir: string, file: string, output: string, original: ArrayBuffer, converted: Uint8Array) {
+  const bytes = new Uint8Array(original.byteLength + converted.byteLength);
+  bytes.set(new Uint8Array(original));
+  bytes.set(converted, original.byteLength);
+  return invoke<void>("write_converted_sample", bytes, {
+    headers: {
+      "x-hsu-dir": encodeURIComponent(dir),
+      "x-hsu-file": encodeURIComponent(file),
+      "x-hsu-output": encodeURIComponent(output),
+      "x-hsu-original-length": String(original.byteLength),
+    },
+  });
+}
+
+/** Deletes `file` once `replacement` exists, if it still holds `original`. */
+export const removeReplacedSample = (dir: string, file: string, replacement: string, original: ArrayBuffer) =>
+  invoke<void>("remove_replaced_sample", new Uint8Array(original), {
+    headers: {
+      "x-hsu-dir": encodeURIComponent(dir),
+      "x-hsu-file": encodeURIComponent(file),
+      "x-hsu-replacement": encodeURIComponent(replacement),
+    },
+  });
+
 export async function revealMapsetFile(dir: string, name?: string) {
   if (!inTauri) throw new Error("Opening the mapset folder is available in the desktop app.");
   await invoke("reveal_mapset_file", { dir, name: name ?? null });
@@ -164,7 +190,3 @@ export async function pickFolder(title: string): Promise<string | null> {
   return typeof picked === "string" ? picked : null;
 }
 
-export async function toggleFullscreen() {
-  const window = getCurrentWindow();
-  await window.setFullscreen(!(await window.isFullscreen()));
-}

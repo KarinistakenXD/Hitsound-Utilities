@@ -1,21 +1,23 @@
-import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, SegmentedControl, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { useReducedMotion } from "@mantine/hooks";
+import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconBroadcast, IconFolderOpen, IconReload, IconScan, IconX } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findEditorMapset, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
   defaultSongsFolder, inTauri, type LazerMapset, type LazerMapsetRequest, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
-  resolveLazerLibrary, resolveSongsFolder, revealMapsetFile, toggleFullscreen,
+  resolveLazerLibrary, resolveSongsFolder, revealMapsetFile,
 } from "./backend";
-import { type Language, LANGUAGES } from "./i18n";
 import { useLanguage } from "./language";
+import { useIsland } from "./island-state";
+import { IslandMorph, IslandStatus } from "./IslandView";
 import { useLazerFeed } from "./lazer-feed";
 import { dialogMotion } from "./theme";
 import { useMapsetFeed } from "./mapset-feed";
 import { MapsetList } from "./MapsetList";
 import { MapsetSwitchNotice } from "./MapsetSwitchNotice";
 import { MapsetWorkspace } from "./MapsetWorkspace";
+import { useReducedMotion } from "./motion";
+import { Settings } from "./Settings";
 import { useStableEditor } from "./stable-editor";
 import { streamCompanionFeed } from "./stream-companion";
 import { AboutLinks, TitleBar } from "./TitleBar";
@@ -31,7 +33,8 @@ const RELOAD_NOTICE_MS = 800;
 
 export function App() {
   const reducedMotion = useReducedMotion();
-  const { language, setLanguage, t } = useLanguage();
+  const { t } = useLanguage();
+  const island = useIsland().current;
   const [songs, setSongs] = useState<string | null>(null);
   const [starting, setStarting] = useState(true);
   const [recent, setRecent] = useState<MapsetFolder[]>([]);
@@ -255,6 +258,17 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [selected]);
 
+  async function findSongs() {
+    setSettingsError(null);
+    try {
+      const found = await defaultSongsFolder();
+      if (found) await configureSongs(found);
+      else setSettingsError(t("settings.stable.notFound"));
+    } catch (err) {
+      setSettingsError(String(err));
+    }
+  }
+
   async function chooseSongs() {
     try {
       const picked = await pickFolder("Choose your osu!stable folder or its Songs folder");
@@ -392,15 +406,6 @@ export function App() {
     }
   }
 
-  async function changeFullscreen() {
-    setWindowError(null);
-    try {
-      await toggleFullscreen();
-    } catch (err) {
-      setWindowError(String(err));
-    }
-  }
-
   const spinning = checking || checkingMap || applying;
   const activity = applying ? "Updating hitsounds…" : openingLazer ? "Opening osu!lazer mapset…"
     : editorNoticeUntil !== null ? "Sending timestamp to osu!…" : null;
@@ -436,11 +441,10 @@ export function App() {
   return (
     <AppShell className="workbench-shell" header={{ height: 40 }} padding={0}>
       <AppShell.Header className="workbench-header" px="sm">
-        <TitleBar activity={!modal && (activity ? (
-            <div className="activity-island activity-status" role="status">
-              <IconReload className="refresh-spinning" size={13} aria-hidden />
-              <span className="activity-label">{activity}</span>
-            </div>
+        <TitleBar activity={!modal && <IslandMorph>{activity ? (
+            <IslandStatus activity={{ label: activity }} />
+          ) : island ? (
+            <IslandStatus activity={island} />
           ) : returnNotice ? (
             <MapsetSwitchNotice live={Boolean(liveMapset)} name={returnNotice.name} onGo={goToCurrent} />
           ) : lazerStatus && (canInspectLazer ? (
@@ -456,7 +460,7 @@ export function App() {
               <IconBroadcast size={13} aria-hidden />
               <span className="activity-label">{lazerStatus}</span>
             </div>
-          )))}
+          ))}</IslandMorph>}
           tools={<>
             {!workspace && mapsetToolbar}
             {canInspectLazer && returnNotice && !activity && !modal && (
@@ -478,50 +482,18 @@ export function App() {
         <AboutLinks />
       </Modal>
 
-      <Modal opened={modal === "settings"} centered onClose={() => setModal(null)} title="Settings"
+      <Modal opened={modal === "settings"} centered onClose={() => setModal(null)} title={t("settings.title")}
         classNames={{ content: "workbench-modal" }} transitionProps={motion}>
-        <Stack gap="md">
-          <Stack gap={5}>
-            <Text fw={600} size="sm" id="language-label">{t("settings.language")}</Text>
-            <SegmentedControl<Language> size="xs" w="fit-content" aria-labelledby="language-label" value={language}
-              data={(Object.keys(LANGUAGES) as Language[]).map((value) => ({ value, label: <span lang={LANGUAGES[value].lang}>{LANGUAGES[value].name}</span> }))}
-              onChange={setLanguage} />
-          </Stack>
-          <div>
-            <Text fw={600} size="sm">osu!stable Songs folder</Text>
-            <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{songs ?? localStorage.getItem(SONGS_KEY) ?? "No Songs folder configured."}</Text>
-          </div>
-          {settingsError && <Text size="sm" c="red.3" role="alert">{settingsError}</Text>}
-          <Button size="xs" w="fit-content" variant="default" leftSection={<IconFolderOpen size={16} />}
-            disabled={checking || applying} onClick={chooseSongs}>Browse for osu!stable</Button>
-          <Switch label="Auto-detect mapset" checked={auto} onChange={(event) => changeAuto(event.currentTarget.checked)}
-            description="Follow the Windows osu!stable editor, StreamCompanion or tosu. Recent saves can guide selection until an editor map is detected." />
-          <Stack gap={4}>
-            <Switch label="Show active osu!lazer beatmap" checked={showLazer} onChange={(event) => changeLazer(event.currentTarget.checked)}
-              description={<>Start lazer with <code>OSU_WEBSOCKET_SERVER=1</code> to show its current difficulty.</>} />
-            {showLazer && <Text size="xs" c="dimmed" role="status">
-              {lazer ? "Connected to osu!lazer." : "Waiting for osu!lazer…"}
-            </Text>}
-            {inTauri && (
-              <Stack gap={5}>
-                <Text fw={600} size="sm">osu!lazer data folder</Text>
-                <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
-                  {lazerLibrary.checking ? "Finding osu!lazer…" : lazerLibrary.path ?? lazerLibrary.error ?? "Find automatically"}
-                </Text>
-                {lazerLibrary.path && lazerLibrary.error && <Text size="xs" c="orange.3" role="status">{lazerLibrary.error}</Text>}
-                <Group gap="xs">
-                  <Button size="xs" variant="default" disabled={openingLazer || lazerLibrary.checking}
-                    onClick={findLazerFolder}>Find osu!lazer</Button>
-                  <Button size="xs" variant="default" leftSection={<IconFolderOpen size={16} />}
-                    disabled={openingLazer || lazerLibrary.checking} onClick={chooseLazerFolder}>Choose lazer folder</Button>
-                </Group>
-              </Stack>
-            )}
-          </Stack>
-          {inTauri && (
-            <Button variant="default" size="xs" w="fit-content" onClick={changeFullscreen}>Toggle fullscreen</Button>
-          )}
-        </Stack>
+        <Settings desktop={inTauri} auto={auto} onAuto={changeAuto} showLazer={showLazer} onShowLazer={changeLazer}
+          lazerConnected={Boolean(lazer)}
+          stable={{
+            path: songs ?? localStorage.getItem(SONGS_KEY), error: settingsError, busy: checking || applying,
+            onFind: () => { void findSongs(); }, onChoose: () => { void chooseSongs(); },
+          }}
+          lazer={{
+            ...lazerLibrary, error: lazerLibrary.error, busy: openingLazer,
+            onFind: () => { void findLazerFolder(); }, onChoose: () => { void chooseLazerFolder(); },
+          }} />
       </Modal>
 
       <Modal opened={modal === "mapsets"} keepMounted centered size={520} onClose={() => setModal(null)} title="Select a mapset"

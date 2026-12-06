@@ -98,6 +98,226 @@
   background: rgb(255 255 255 / 8%);
 }
 
+.progress-line {
+  position: relative;
+  overflow: hidden;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--mantine-color-dark-5);
+}
+
+.progress-line-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--progress, 0) * 100%);
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--mantine-color-apricot-5), var(--mantine-color-apricot-2));
+  transition: width 420ms var(--workbench-ease-out);
+}
+
+.progress-line-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 45%) 50%, transparent 70%) 0 0 / 200% 100%;
+  animation: island-shimmer 1.4s linear infinite;
+}
+
+.workspace-skeleton { animation: panel-enter 220ms var(--workbench-ease-out) both; }
+
+.workspace-skeleton-cover {
+  min-height: 118px;
+  padding: var(--mantine-spacing-sm);
+  background: linear-gradient(115deg, #3b3037, var(--mantine-color-dark-7) 65%, #51403f);
+}
+
+/* Setup steps under a setting, such as turning on lazer's live feed. */
+.settings-callout {
+  padding: 10px 12px;
+  border: 1px solid var(--workbench-line);
+  border-radius: 8px;
+  background: var(--workbench-base);
+}
+
+.settings-command {
+  padding: 4px 4px 4px 10px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 30%);
+}
+
+.settings-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--mantine-color-apricot-2);
+  font-size: 12px;
+}
+
+/* Copy Hitsound with nothing to do: still clickable, to explain why. */
+.workbench-tab[data-blocked]:not([data-active]) { opacity: .45; }
+
+/* Online status: a solid pill with heavy uppercase text, like the website's badge. */
+.mapset-status-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 18px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mapset-status-pill:focus-visible { outline: 2px solid var(--mantine-color-apricot-4); outline-offset: 2px; }
+
+/* Custom bitrate slider: a recessed track with an apricot knob and a live readout. */
+.bitrate-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bitrate-slider-value {
+  min-width: 68px;
+  color: var(--mantine-color-apricot-1);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+  animation: bitrate-tick 180ms var(--workbench-ease-out);
+}
+
+.bitrate-slider-unit { color: var(--mantine-color-dark-1); font-size: 11px; font-weight: 600; }
+
+.bitrate-slider-track .mantine-Slider-track::before {
+  background: var(--workbench-base);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 45%);
+  border: 1px solid var(--workbench-line);
+}
+
+.bitrate-slider-track .mantine-Slider-bar {
+  background: linear-gradient(90deg, var(--mantine-color-apricot-6), var(--mantine-color-apricot-3));
+}
+
+.bitrate-slider-track .mantine-Slider-thumb {
+  width: 30px;
+  height: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--mantine-color-apricot-2), var(--mantine-color-apricot-4));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 45%), 0 2px 6px rgb(0 0 0 / 45%);
+  transition: scale 160ms var(--workbench-ease-out);
+}
+
+.bitrate-slider-track .mantine-Slider-thumb:active { scale: 1.08 .94; }
+/* Room for the knob, which overhangs the track ends by half its width. */
+.bitrate-slider-track { margin-inline: 8px; }
+.bitrate-slider-end { color: var(--mantine-color-dark-2); font-size: 10px; font-variant-numeric: tabular-nums; }
+
+@keyframes bitrate-tick {
+  from { scale: 1.08; }
+  to { scale: 1; }
+}
+
+/* The island springs between widths (IslandView), so its content must not spill while it does. */
+.island-morph {
+  display: flex;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.island-morph > .activity-island {
+  overflow: hidden;
+}
+
+.island-live {
+  position: relative;
+  isolation: isolate;
+}
+
+/* Progress fills the island from the left like liquid; busy work without a count shimmers. */
+.island-live::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.island-live[data-progress]::before {
+  width: calc(var(--island-progress, 0) * 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--mantine-color-apricot-5) 26%, transparent),
+    color-mix(in srgb, var(--mantine-color-apricot-3) 38%, transparent));
+  border-radius: 999px 0 0 999px;
+  transition: width 420ms var(--workbench-ease-out);
+}
+
+.island-live[data-tone="busy"]:not([data-progress])::before {
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 9%) 50%, transparent 80%) 0 0 / 220% 100%;
+  animation: island-shimmer 1.6s linear infinite;
+}
+
+.island-live[data-tone="done"] {
+  border-color: color-mix(in srgb, var(--mantine-color-teal-4) 55%, var(--workbench-line));
+  color: var(--mantine-color-teal-1);
+}
+
+.island-live[data-tone="warn"] {
+  border-color: var(--mantine-color-orange-5);
+  color: var(--mantine-color-orange-1);
+}
+
+.island-detail {
+  margin-inline-start: 6px;
+  color: var(--mantine-color-dark-1);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.island-swap { animation: island-swap 260ms var(--workbench-ease-out) both; }
+
+.island-ring { flex-shrink: 0; rotate: -90deg; }
+.island-ring circle { fill: none; stroke-width: 2; }
+.island-ring-track { stroke: rgb(255 255 255 / 14%); }
+.island-ring-fill {
+  stroke: var(--mantine-color-apricot-3);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 420ms var(--workbench-ease-out);
+}
+
+.island-check { flex-shrink: 0; }
+.island-check circle { fill: color-mix(in srgb, var(--mantine-color-teal-5) 30%, transparent); stroke: none; }
+.island-check path {
+  fill: none;
+  stroke: var(--mantine-color-teal-2);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: island-draw 420ms 120ms var(--workbench-ease-out) forwards;
+}
+
+@keyframes island-swap {
+  from { opacity: 0; translate: 0 5px; filter: blur(2px); }
+  to { opacity: 1; translate: 0; filter: none; }
+}
+
+@keyframes island-shimmer {
+  from { background-position: 110% 0; }
+  to { background-position: -110% 0; }
+}
+
+@keyframes island-draw {
+  to { stroke-dashoffset: 0; }
+}
+
 .workbench-cover,
 .mapset-picker-backdrop {
   background: linear-gradient(115deg, #3b3037, var(--mantine-color-dark-7) 65%, #51403f);
@@ -640,20 +860,59 @@
   to { transform: rotate(1turn); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .workbench-nav::after, .activity-switch, .workbench-main > :has(> .workbench-cover),
-  .mapset-picker-backdrop, .mapset-picker-backdrop img,
-  .workbench-segmented .mantine-SegmentedControl-indicator { transition: none; }
-  .workbench-segmented[data-dragging]::before { scale: var(--squeeze-x, 1) var(--squeeze-y, 1); }
-  .workbench-segmented[data-settling]::before { transition: none; }
-  .workbench-nav[data-dragging]::after { scale: var(--tab-squeeze-x, 1) var(--tab-squeeze-y, 1); }
-  .workbench-main[data-picker-open] > :has(> .workbench-cover) { translate: none; }
-  .activity-switch:hover, .activity-switch:focus-within, .activity-switch:active { transform: none; }
-  :is(.workbench-shell, .workbench-modal) .mantine-Button-root:active:not(:disabled),
-  :is(.toolbar-button, .mapset-mode-filter):active:not(:disabled) { scale: none; }
-  .mapset-trigger[data-notice] .mapset-trigger-icon, .mapset-trigger[aria-expanded="true"] .mapset-trigger-icon,
-  .workbench-tab[data-bounce] .workbench-tab-icon {
-    animation: none;
-  }
-  .panel-enter, .workbench-cover > .cover-art img, .refresh-spinning { animation: none; }
+/* Settings groups: a small heading over each, separated by a hairline. */
+.settings-section + .settings-section {
+  border-top: 1px solid var(--mantine-color-dark-5);
+  padding-top: var(--mantine-spacing-md);
 }
+
+.settings-heading {
+  color: var(--mantine-color-apricot-3);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+/* Reduced motion follows the Animations setting, which defaults to the system preference (motion.ts). */
+:root[data-reduce-motion] .workbench-nav::after,
+:root[data-reduce-motion] .activity-switch,
+:root[data-reduce-motion] .workbench-main > :has(> .workbench-cover),
+:root[data-reduce-motion] .mapset-picker-backdrop,
+:root[data-reduce-motion] .mapset-picker-backdrop img,
+:root[data-reduce-motion] .workbench-segmented .mantine-SegmentedControl-indicator { transition: none; }
+
+:root[data-reduce-motion] .workbench-segmented[data-dragging]::before { scale: var(--squeeze-x, 1) var(--squeeze-y, 1); }
+
+:root[data-reduce-motion] .workbench-segmented[data-settling]::before { transition: none; }
+
+:root[data-reduce-motion] .workbench-nav[data-dragging]::after { scale: var(--tab-squeeze-x, 1) var(--tab-squeeze-y, 1); }
+
+:root[data-reduce-motion] .workbench-main[data-picker-open] > :has(> .workbench-cover) { translate: none; }
+
+:root[data-reduce-motion] .activity-switch:hover,
+:root[data-reduce-motion] .activity-switch:focus-within,
+:root[data-reduce-motion] .activity-switch:active { transform: none; }
+
+:root[data-reduce-motion] :is(.workbench-shell, .workbench-modal) .mantine-Button-root:active:not(:disabled),
+:root[data-reduce-motion] :is(.toolbar-button, .mapset-mode-filter):active:not(:disabled) { scale: none; }
+
+:root[data-reduce-motion] .mapset-trigger[data-notice] .mapset-trigger-icon,
+:root[data-reduce-motion] .mapset-trigger[aria-expanded="true"] .mapset-trigger-icon,
+:root[data-reduce-motion] .workbench-tab[data-bounce] .workbench-tab-icon { animation: none; }
+
+:root[data-reduce-motion] .panel-enter,
+:root[data-reduce-motion] .workbench-cover > .cover-art img,
+:root[data-reduce-motion] .refresh-spinning { animation: none; }
+
+:root[data-reduce-motion] .island-swap,
+:root[data-reduce-motion] .island-live::before { animation: none; transition: none; }
+
+:root[data-reduce-motion] .island-check path { animation: none; stroke-dashoffset: 0; }
+
+:root[data-reduce-motion] .island-ring-fill { transition: none; }
+:root[data-reduce-motion] .progress-line-fill { transition: none; }
+:root[data-reduce-motion] .progress-line-fill::after { animation: none; }
+:root[data-reduce-motion] .workspace-skeleton { animation: none; }
+:root[data-reduce-motion] .bitrate-slider-value { animation: none; }
+:root[data-reduce-motion] .bitrate-slider-track .mantine-Slider-thumb { transition: none; scale: 1; }
+:root[data-reduce-motion] .mantine-Skeleton-root::after { animation: none; }

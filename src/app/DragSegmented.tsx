@@ -1,5 +1,6 @@
 import { SegmentedControl, type SegmentedControlProps } from "@mantine/core";
 import { type PointerEvent, useRef, useState } from "react";
+import { reducedMotion } from "./motion";
 
 // How far past an end the pill can be pulled before it stops squashing, and how thin it gets.
 const SQUEEZE_RANGE = 90;
@@ -177,7 +178,7 @@ export function DragSegmented({ value, onChange, ...props }: Omit<SegmentedContr
     settle.current = window.setTimeout(() => {
       delete root.dataset.settling;
       for (const name of DRAG_VARS) root.style.removeProperty(name);
-    }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : SETTLE_MS);
+    }, reducedMotion() ? 0 : SETTLE_MS);
     setPreview(null);
     if (committed && chosen !== value) onChange(chosen);
   }

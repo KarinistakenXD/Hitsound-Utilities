@@ -6,7 +6,7 @@ import { readWaveLayout } from "../core/sample-wave";
 import { decodeVorbis, encodeVorbis, inTauri, readMapsetMedia } from "./backend";
 
 export type Estimate = { size: number } | { error: string };
-type Target = Exclude<EncodePlan, { skip: unknown }>;
+export type Target = Exclude<EncodePlan, { skip: unknown }>;
 
 // Longer than any hitsound; the desktop app refuses longer samples.
 const MAX_SECONDS = 180;
@@ -19,9 +19,14 @@ async function decodeMp3(bytes: ArrayBuffer): Promise<Pcm> {
 }
 
 async function readPcm(dir: string, info: SampleInfo): Promise<Pcm> {
-  const bytes = await readMapsetMedia(dir, info.file);
-  if (info.format === "mp3") return decodeMp3(bytes);
-  if (info.format === "ogg") return decodeVorbis(bytes, MAX_SECONDS);
+  return pcmFromBytes(info, await readMapsetMedia(dir, info.file));
+}
+
+/** Decodes a sample's bytes, whatever its format. */
+export async function pcmFromBytes(info: SampleInfo, bytes: ArrayBuffer): Promise<Pcm> {
+  // Decoders may detach the buffer, so they get a copy and the caller keeps the original.
+  if (info.format === "mp3") return decodeMp3(bytes.slice(0));
+  if (info.format === "ogg") return decodeVorbis(bytes.slice(0), MAX_SECONDS);
   const view = new Uint8Array(bytes);
   const wave = readWaveLayout(view);
   if (!wave) throw new Error("Unsupported WAV layout.");

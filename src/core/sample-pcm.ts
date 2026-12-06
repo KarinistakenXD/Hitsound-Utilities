@@ -43,3 +43,32 @@ export function pcmFromTransfer(buffer: ArrayBuffer): Pcm {
   if ((count !== 1 && count !== 2) || !Number.isInteger(frames)) throw new Error("Invalid decoded Vorbis sample.");
   return { sampleRate, channels: Array.from({ length: count }, (_, i) => new Float32Array(buffer, 8 + i * frames * 4, frames)) };
 }
+
+/** Writes audio as a plain 16-bit PCM WAV, clipping anything outside -1..1. */
+export function pcmToWave16(pcm: Pcm): Uint8Array<ArrayBuffer> {
+  const channels = pcm.channels.length;
+  const frames = pcm.channels[0]?.length ?? 0;
+  const dataLength = frames * channels * 2;
+  const bytes = new Uint8Array(44 + dataLength);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, value: string) => { for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i); };
+  text(0, "RIFF");
+  view.setUint32(4, 36 + dataLength, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, pcm.sampleRate, true);
+  view.setUint32(28, pcm.sampleRate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, dataLength, true);
+  for (let frame = 0; frame < frames; frame++) {
+    for (let channel = 0; channel < channels; channel++) {
+      const value = Math.max(-1, Math.min(1, pcm.channels[channel]![frame]!));
+      view.setInt16(44 + (frame * channels + channel) * 2, Math.round(value < 0 ? value * 32768 : value * 32767), true);
+    }
+  }
+  return bytes;
+}

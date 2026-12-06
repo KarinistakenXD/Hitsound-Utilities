@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentKbps, planEncode, wavSize } from "../src/core/optimize-plan";
+import { bitrateCeiling, currentKbps, offeredPresets, planEncode, wavSize } from "../src/core/optimize-plan";
 import type { SampleInfo } from "../src/core/sample-size";
 
 const ogg = (kbps: number): SampleInfo => ({ file: "Kick.ogg", size: kbps * 1000 / 8 * 2, format: "ogg", rate: 44100, channels: 2, durationMs: 2000 });
@@ -60,5 +60,25 @@ describe("planEncode", () => {
 
   it("skips files it can't read", () => {
     expect(planEncode({ file: "x.wav", size: 10, format: "unknown" }, { ogg: 128, convert: { to: "ogg", kbps: 128 } }, files)).toBeNull();
+  });
+});
+
+describe("bitrateCeiling", () => {
+  it("is the highest average bitrate among the OGG samples", () => {
+    expect(bitrateCeiling([ogg(96), ogg(160), wav, mp3])).toBe(160);
+  });
+
+  it("has no ceiling without a measurable OGG", () => {
+    expect(bitrateCeiling([wav, mp3])).toBeUndefined();
+    expect(bitrateCeiling([{ ...ogg(160), durationMs: undefined }])).toBeUndefined();
+  });
+});
+
+describe("offeredPresets", () => {
+  it("offers only presets below the ceiling, since higher ones would grow files", () => {
+    expect(offeredPresets([192, 160, 128], 160)).toEqual([128]);
+    expect(offeredPresets([192, 160, 128], 170)).toEqual([160, 128]);
+    expect(offeredPresets([192, 160, 128], undefined)).toEqual([192, 160, 128]);
+    expect(offeredPresets([192, 160, 128], 100)).toEqual([]);
   });
 });

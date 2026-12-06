@@ -22,6 +22,19 @@ export function currentKbps(info: SampleInfo): number | undefined {
   return Math.round(info.size * 8 / info.durationMs);
 }
 
+/**
+ * The highest average bitrate among the mapset's OGG samples. Re-encoding at or above it can
+ * only make files bigger, so the bitrate choices stop below it.
+ */
+export function bitrateCeiling(samples: SampleInfo[]): number | undefined {
+  const rates = samples.map(currentKbps).filter((kbps): kbps is number => kbps !== undefined);
+  return rates.length ? Math.max(...rates) : undefined;
+}
+
+/** The presets worth offering under a ceiling: only those that would lower some file. */
+export const offeredPresets = (presets: number[], ceiling: number | undefined) =>
+  ceiling === undefined ? presets : presets.filter((kbps) => kbps < ceiling);
+
 /** The size of the same audio as a 16-bit WAV, when the length and layout are known. */
 export function wavSize(info: SampleInfo): number | undefined {
   if (info.durationMs === undefined || !info.rate || !info.channels) return undefined;

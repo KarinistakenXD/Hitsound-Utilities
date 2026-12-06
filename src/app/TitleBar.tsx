@@ -1,5 +1,4 @@
 import { ActionIcon, Button, Group, Popover, Stack, Text, Title, Tooltip } from "@mantine/core";
-import { useReducedMotion } from "@mantine/hooks";
 import {
   IconArrowLeft, IconArrowRight, IconBrandGithub, IconDownload, IconInfoCircle, IconMinus,
   IconSettings, IconSquare, IconSquares, IconX,
@@ -7,6 +6,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { inTauri, latestRelease, openProjectLink, type ProjectLink, type ReleaseCheck } from "./backend";
+import { useReducedMotion } from "./motion";
 
 const mac = inTauri && /Macintosh|Mac OS X/.test(navigator.userAgent);
 const windows = inTauri && navigator.userAgent.includes("Windows");

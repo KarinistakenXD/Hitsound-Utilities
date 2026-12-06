@@ -1,7 +1,8 @@
-import { Group, NumberInput, Stack, Text } from "@mantine/core";
+import { Group, Stack, Text } from "@mantine/core";
 import { useState } from "react";
-import type { OptimizeOptions } from "../core/optimize-plan";
+import { offeredPresets, type OptimizeOptions } from "../core/optimize-plan";
 import { type FormatCounts, type SampleFormat, unifyTargets } from "../core/sample-formats";
+import { BitrateSlider } from "./BitrateSlider";
 import { DragSegmented } from "./DragSegmented";
 import { useLanguage } from "./language";
 
@@ -18,33 +19,39 @@ const SEGMENTED = {
   transitionTimingFunction: "cubic-bezier(.18, 1, .32, 1)",
 } as const;
 
-/** A preset bitrate picker with a Custom choice; `keep` adds a first "Keep current" option. */
-function BitratePicker({ value, onChange, keep, label }: {
+/**
+ * A preset bitrate picker with a Custom choice; `keep` adds a first "Keep current" option.
+ * Under a `ceiling` (the mapset's highest OGG bitrate) only lower bitrates are offered, so a
+ * setting can't quietly make files bigger.
+ */
+function BitratePicker({ value, onChange, keep, label, ceiling }: {
   value: number | "keep";
   onChange: (value: number | "keep") => void;
   keep?: boolean;
   label: string;
+  ceiling?: number;
 }) {
   const { t } = useLanguage();
+  const presets = offeredPresets(PRESETS, ceiling);
+  const max = ceiling === undefined ? MAX_KBPS : Math.min(MAX_KBPS, ceiling - 1);
   const [custom, setCustom] = useState(() => (typeof value === "number" && !PRESETS.includes(value) ? value : 96));
-  const choice = value === "keep" ? "keep" : PRESETS.includes(value) ? String(value) : "custom";
+  const customValue = Math.min(max, Math.max(MIN_KBPS, custom));
+  const choice = value === "keep" ? "keep" : presets.includes(value) ? String(value) : "custom";
+  if (max < MIN_KBPS) return <Text size="xs" c="dimmed">{t("optimize.ogg.lowest")}</Text>;
   const data = [
     ...(keep ? [{ value: "keep", label: t("optimize.ogg.keep") }] : []),
-    ...PRESETS.map((kbps) => ({ value: String(kbps), label: `${kbps} kbps` })),
+    ...presets.map((kbps) => ({ value: String(kbps), label: `${kbps} kbps` })),
     { value: "custom", label: t("optimize.custom") },
   ];
   return (
-    <Group gap="xs" wrap="wrap">
+    <Group gap="sm" wrap="wrap">
       <DragSegmented {...SEGMENTED} aria-label={label} data={data} value={choice}
-        onChange={(next) => onChange(next === "keep" ? "keep" : next === "custom" ? custom : Number(next))} />
+        onChange={(next) => onChange(next === "keep" ? "keep" : next === "custom" ? customValue : Number(next))} />
       {choice === "custom" && (
-        <NumberInput size="xs" w={110} aria-label={t("optimize.customLabel")} suffix=" kbps" min={MIN_KBPS} max={MAX_KBPS}
-          allowDecimal={false} clampBehavior="blur" value={custom}
-          onChange={(next) => {
-            const kbps = Number(next);
+        <BitrateSlider label={t("optimize.customLabel")} min={MIN_KBPS} max={max} value={customValue}
+          onChange={(kbps) => {
             setCustom(kbps);
-            // Only a finished value in range starts new estimates.
-            if (Number.isInteger(kbps) && kbps >= MIN_KBPS && kbps <= MAX_KBPS) onChange(kbps);
+            onChange(kbps);
           }} />
       )}
     </Group>
@@ -54,12 +61,14 @@ function BitratePicker({ value, onChange, keep, label }: {
 const FORMAT_ORDER: SampleFormat[] = ["wav", "ogg", "mp3"];
 
 /** Each control appears only when the mapset has samples it applies to. */
-export function OptimizeReduce({ options, onChange, counts, changes }: {
+export function OptimizeReduce({ options, onChange, counts, changes, ceiling }: {
   options: OptimizeOptions;
   onChange: (options: OptimizeOptions) => void;
   counts: FormatCounts;
   /** How many files each target would convert. */
   changes: Record<"ogg" | "wav", number>;
+  /** The highest average bitrate among the OGG samples, if any can be measured. */
+  ceiling?: number;
 }) {
   const { t, tn } = useLanguage();
   const [oggKbps, setOggKbps] = useState(OGG_DEFAULT);
@@ -107,7 +116,7 @@ export function OptimizeReduce({ options, onChange, counts, changes }: {
             <Text size="xs" c="dimmed">{tn("optimize.files", counts.ogg)}</Text>
           </Group>
           <Text size="xs" c="dimmed">{t("optimize.ogg.description")}</Text>
-          <BitratePicker keep label={t("optimize.ogg.label")} value={options.ogg}
+          <BitratePicker keep ceiling={ceiling} label={t("optimize.ogg.label")} value={options.ogg}
             onChange={(ogg) => onChange({ ...options, ogg })} />
         </Stack>
       )}

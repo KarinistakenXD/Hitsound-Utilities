@@ -1,8 +1,8 @@
-import { Alert, Button, Group, Loader, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Alert, Button, Group, Skeleton, Stack, Tabs, Text, Title, Tooltip } from "@mantine/core";
 import { IconArrowsDiagonalMinimize2, IconDeviceFloppy, IconFolders, IconScan } from "@tabler/icons-react";
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { modeOf } from "../core/beatmap";
-import { type Difficulty, loadDifficulties } from "../core/mapset";
+import { copyBlocker, type Difficulty, loadDifficulties } from "../core/mapset";
 import { mapsetWebId } from "../core/mapset-web-id";
 import { type DifficultyWrite, inTauri, type LazerMapset, readLazerMedia, readMapset, readMapsetMedia, writeDifficulties, writeTrimmedSample } from "./backend";
 import { type CopySelection, Copier } from "./Copier";
@@ -13,7 +13,9 @@ import { useLanguage } from "./language";
 import { MapsetStatus } from "./MapsetStatus";
 import { MapperLink } from "./MapperLink";
 import { clearLight, lightUnderPill, squeezedEdges, squeezeFor } from "./DragSegmented";
+import { useIslandActivity } from "./island-state";
 import { Optimize } from "./Optimize";
+import { applySampleChanges, type SampleChange } from "./optimize-apply";
 import { removeSampleDelay } from "./sample-audio";
 import type { SampleDelayResolution } from "./SampleDelay";
 
@@ -22,6 +24,10 @@ const HELD_GROW = 1.08;
 
 // Tool tabs in strip order; the Mapsets trigger takes the slot after the last one.
 const TOOL_TABS = ["copier", "detective", "optimize"];
+
+// Set when a mapset with nothing to copy moved the view off Copy Hitsound, so the next
+// mapset that can copy moves it back. Shared because each mapset gets a fresh workspace.
+let leftCopyForDetection = false;
 
 type Source = { dir: string; revision: number; lazer?: undefined }
   | { lazer: LazerMapset; dir?: undefined; revision?: undefined };
@@ -44,7 +50,7 @@ export function MapsetWorkspace({
   onWritten: () => Promise<void>;
 }) {
   const { t, tn } = useLanguage();
-  const [data, setData] = useState<{ diffs: Difficulty[]; files: string[] } | null>(null);
+  const [data, setData] = useState<{ diffs: Difficulty[]; files: string[]; osb: { name: string; text: string }[] } | null>(null);
   const [selection, setSelection] = useState<{ value: CopySelection; revision: number }>();
   const [bouncingTab, setBouncingTab] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,6 +58,8 @@ export function MapsetWorkspace({
   const [error, setError] = useState<string | null>(null);
   const tabDrag = useRef<{ pointerId: number; startX: number; offset: number; width: number } | null>(null);
   const readId = useRef(0);
+  // The first read of a mapset can take a moment on a large folder; reloads stay quiet.
+  useIslandActivity("mapset", !data && !error ? { label: t("mapset.reading") } : null);
   const reload = useCallback(async () => {
     const id = ++readId.current;
     setLoading(true);
@@ -61,9 +69,10 @@ export function MapsetWorkspace({
       const mapset = lazer ?? await readMapset(dir);
       if (id !== readId.current) return;
       const diffs = loadDifficulties(mapset.osu).sort((a, b) => a.map.hitObjects.length - b.map.hitObjects.length);
-      setData({ diffs, files: mapset.files });
+      const osb = mapset.osb ?? [];
+      setData({ diffs, files: mapset.files, osb });
       void import("./stars").then(({ rateDifficulties }) => rateDifficulties(diffs)).then((rated) => {
-        if (id === readId.current) setData({ diffs: rated, files: mapset.files });
+        if (id === readId.current) setData({ diffs: rated, files: mapset.files, osb });
       }).catch(() => {});
     } catch (err) {
       if (id === readId.current) setError(String(err));
@@ -76,6 +85,24 @@ export function MapsetWorkspace({
   }, [dir, lazer, onLoadingChange]);
 
   const readMedia = useMemo(() => lazer ? (name: string) => readLazerMedia(lazer.session, name) : undefined, [lazer]);
+
+  // A single difficulty or no hitsounding anywhere leaves Copy Hitsound nothing to do.
+  const blocker = useMemo(() => (data && !lazer ? copyBlocker(data.diffs.map(({ map }) => map)) : null), [data, lazer]);
+  // Decide once per change in availability, so clicking the dimmed tab still shows the reason.
+  const decidedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || lazer) return;
+    const key = blocker ?? "open";
+    if (decidedFor.current === key) return;
+    decidedFor.current = key;
+    if (blocker && tab === "copier") {
+      leftCopyForDetection = true;
+      setTab("detective");
+    } else if (!blocker && leftCopyForDetection) {
+      leftCopyForDetection = false;
+      if (tab === "detective") setTab("copier");
+    }
+  }, [blocker, data, lazer, setTab, tab]);
 
   useEffect(() => {
     void reload();
@@ -168,6 +195,17 @@ export function MapsetWorkspace({
     });
   }
 
+  async function applyOptimize(changes: SampleChange[], onProgress: (done: number, total: number) => void) {
+    if (!dir || !data) throw new Error("Open an editable mapset folder before applying.");
+    const texts = [...data.diffs.map(({ file, text }) => ({ name: file, text })), ...data.osb];
+    return writeMapset(async () => {
+      const result = await applySampleChanges(dir, changes, texts, onProgress);
+      await reload();
+      await onWritten();
+      return result;
+    }, ({ failed }) => failed.length === 0);
+  }
+
   async function resolveSampleDelays(files: string[]) {
     if (!dir) throw new Error("Open an editable mapset folder before resolving a sample delay.");
     return writeMapset(async () => {
@@ -189,7 +227,26 @@ export function MapsetWorkspace({
   if (error) {
     return <Stack p="sm" gap="xs">{toolbar}<Alert color="red" title={t("mapset.readFailed")}>{error} <Button onClick={reload}>{t("mapset.retry")}</Button></Alert></Stack>;
   }
-  if (!data) return <Group p="sm">{toolbar}<Loader size="sm" aria-label={t("mapset.reading")} /></Group>;
+  if (!data) {
+    // Shaped like the page that is coming, so it settles in rather than popping up.
+    return (
+      <Stack gap={0} className="workspace-skeleton" role="status" aria-label={t("mapset.reading")}>
+        <div className="workspace-skeleton-cover">
+          <Skeleton height={22} width="46%" radius="sm" />
+          <Skeleton height={12} width="28%" radius="sm" mt={8} />
+          <Group gap={6} mt={12}>{toolbar}<Skeleton height={14} width={90} radius="sm" /></Group>
+        </div>
+        <Group gap={8} p="sm">
+          {[120, 96, 96, 96].map((width, i) => <Skeleton key={i} height={30} width={width} radius="sm" />)}
+        </Group>
+        <Stack gap={8} px="sm">
+          <Skeleton height={14} width="34%" radius="sm" />
+          <Skeleton height={34} radius="sm" />
+          <Skeleton height={140} radius="sm" />
+        </Stack>
+      </Stack>
+    );
+  }
   if (!data.diffs.length) return <Stack p="sm" gap="xs">{toolbar}<Text c="dimmed">{t("mapset.noDifficulties")}</Text></Stack>;
 
   const meta = data.diffs[0]!.map.metadata;
@@ -248,8 +305,11 @@ export function MapsetWorkspace({
             onPointerDown={startTabDrag} onPointerMove={moveTabDrag} onPointerUp={endTabDrag}
             onPointerCancel={endTabDrag} onLostPointerCapture={endTabDrag}>
             <Tabs.List className="workbench-tabs" aria-label={t("tabs.label")}>
-              <Tabs.Tab className="workbench-tab" value="copier" data-bounce={bouncingTab === "copier" || undefined}
-                leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>{t("tabs.copier")}</Tabs.Tab>
+              <Tooltip label={blocker ? t(`copier.blocked.${blocker}`) : ""} disabled={!blocker} openDelay={300}>
+                <Tabs.Tab className="workbench-tab" value="copier" data-bounce={bouncingTab === "copier" || undefined}
+                  data-blocked={blocker || undefined}
+                  leftSection={<IconDeviceFloppy className="workbench-tab-icon" size={15} aria-hidden />}>{t("tabs.copier")}</Tabs.Tab>
+              </Tooltip>
               <Tabs.Tab className="workbench-tab" value="detective" data-bounce={bouncingTab === "detective" || undefined}
                 leftSection={<IconScan className="workbench-tab-icon" size={15} aria-hidden />}>{t("tabs.detection")}</Tabs.Tab>
               <Tabs.Tab className="workbench-tab" value="optimize" data-bounce={bouncingTab === "optimize" || undefined}
@@ -270,7 +330,15 @@ export function MapsetWorkspace({
           </div>
         </Group>
         <Tabs.Panel value="copier" p="sm" className={tab === "copier" ? "panel-enter" : undefined}>
-          <Copier
+          {blocker ? (
+            <Stack align="flex-start" gap="xs" py="lg" px="xs" className="panel-enter">
+              <Text fw={600}>{t(`copier.blocked.${blocker}`)}</Text>
+              <Text size="sm" c="dimmed">{t("copier.blocked.hint")}</Text>
+              <Button size="xs" variant="light" leftSection={<IconScan size={14} aria-hidden />} onClick={() => switchTab("detective")}>
+                {t("copier.blocked.goDetection")}
+              </Button>
+            </Stack>
+          ) : <Copier
             key={selection?.revision ?? 0}
             loaded={data}
             preset={selection?.value}
@@ -278,14 +346,15 @@ export function MapsetWorkspace({
             writing={writing}
             onOpenEditor={onOpenEditor}
             onApply={applyCopy}
-          />
+          />}
         </Tabs.Panel>
         <Tabs.Panel value="detective" p="sm" className={tab === "detective" ? "panel-enter" : undefined}>
           <Detective dir={dir} active={tab === "detective"} loaded={data} busy={busy}
             onOpenEditor={onOpenEditor} onResolve={reviewCopy} onResolveDelay={inTauri ? resolveSampleDelays : undefined} />
         </Tabs.Panel>
         <Tabs.Panel value="optimize" p="sm" className={tab === "optimize" ? "panel-enter" : undefined}>
-          <Optimize dir={dir} active={tab === "optimize"} loaded={data} />
+          <Optimize dir={dir} active={tab === "optimize"} loaded={data} busy={busy}
+            onApply={inTauri ? applyOptimize : undefined} />
         </Tabs.Panel>
       </Tabs>
     </Stack>

@@ -29,6 +29,7 @@ import { sameBeatGrid } from "../core/timing";
 import type { DifficultyWrite } from "./backend";
 import { timestamp } from "./format";
 import { DifficultyLabel, DifficultyPicker, ModeIcon } from "./DifficultyLabel";
+import { useIsland } from "./island-state";
 import { useLanguage } from "./language";
 
 const reasonKey = (reason: DropReason) => `copier.reason.${reason}` as const;
@@ -55,6 +56,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
   onApply: (files: DifficultyWrite[]) => Promise<void>;
 }) {
   const { t, tn } = useLanguage();
+  const { flash } = useIsland();
   const [error, setError] = useState<string | null>(null);
   const { diffs } = loaded;
   const [sourceFile, setSource] = useState(() => {
@@ -119,6 +121,7 @@ export function Copier({ loaded, preset, busy, writing, onOpenEditor, onApply }:
         text: r.text,
       })));
       setDone(true);
+      flash({ label: t("copier.done") });
     } catch (e) {
       setError(String(e));
     }

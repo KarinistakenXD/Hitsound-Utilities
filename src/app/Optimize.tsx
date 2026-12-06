@@ -1,13 +1,18 @@
-import { Accordion, Alert, Badge, Group, List, Loader, Paper, ScrollArea, Stack, Table, Text } from "@mantine/core";
+import { Accordion, Alert, Badge, Button, Group, List, Loader, Modal, Paper, ScrollArea, Stack, Table, Text } from "@mantine/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Difficulty } from "../core/mapset";
 import { describeSample, formatBytes, isSampleUsed, type SampleHint, type SampleInfo, sampleHints, sizeSummary, usedSampleStems } from "../core/sample-size";
-import { currentKbps, type OptimizeOptions, planEncode } from "../core/optimize-plan";
+import { bitrateCeiling, currentKbps, type OptimizeOptions, planEncode } from "../core/optimize-plan";
 import { formatCounts as countFormats, formatIssues, noteSampleStems } from "../core/sample-formats";
 import { inTauri, readMapsetMedia } from "./backend";
 import { canEstimate, useEncodeEstimates } from "./encode-estimates";
-import { OptimizeReduce } from "./OptimizeReduce";
+import { useIsland, useIslandActivity } from "./island-state";
 import { useLanguage } from "./language";
+import { useReducedMotion } from "./motion";
+import { type ApplyResult, referenceChanges, type SampleChange } from "./optimize-apply";
+import { dialogMotion } from "./theme";
+import { OptimizeReduce } from "./OptimizeReduce";
+import { ProgressLine } from "./ProgressLine";
 
 interface Row extends SampleInfo {
   hints: SampleHint[];
@@ -15,14 +20,21 @@ interface Row extends SampleInfo {
 }
 
 
-export function Optimize({ dir, active, loaded }: {
+const CONFIRM_SECONDS = 3;
+
+export function Optimize({ dir, active, loaded, busy, onApply }: {
   dir: string;
   active: boolean;
-  loaded: { diffs: Difficulty[]; files: string[] } | null;
+  loaded: { diffs: Difficulty[]; files: string[]; osb?: { name: string; text: string }[] } | null;
+  busy: boolean;
+  /** Writes the changes; absent in the browser preview. */
+  onApply?: (changes: SampleChange[], onProgress: (done: number, total: number) => void) => Promise<ApplyResult>;
 }) {
-  const { t } = useLanguage();
+  const { t, tn } = useLanguage();
+  const reducedMotion = useReducedMotion();
   const [rows, setRows] = useState<Row[] | null>(null);
-  const scanned = useRef<unknown>(null);
+  const [scanned, setScanned] = useState(0);
+  const scannedFor = useRef<unknown>(null);
   const diffs = loaded?.diffs;
   const files = loaded?.files;
 
@@ -37,9 +49,10 @@ export function Optimize({ dir, active, loaded }: {
   const hasOsb = files?.some((file) => /\.osb$/i.test(file)) ?? false;
 
   useEffect(() => {
-    if (!active || !files || scanned.current === samples) return;
+    if (!active || !files || scannedFor.current === samples) return;
     let current = true;
     setRows(null);
+    setScanned(0);
     const read = async () => {
       const found: Row[] = [];
       let next = 0;
@@ -53,11 +66,12 @@ export function Optimize({ dir, active, loaded }: {
           } catch {
             found.push({ file, size: 0, format: "unknown", hints: [], unreadable: true });
           }
+          if (current) setScanned(found.length);
         }
       }));
       if (current) {
         found.sort((a, b) => b.size - a.size || a.file.localeCompare(b.file));
-        scanned.current = samples;
+        scannedFor.current = samples;
         setRows(found);
       }
     };
@@ -74,6 +88,7 @@ export function Optimize({ dir, active, loaded }: {
     [readable, options, lowerFiles]);
   const estimate = useEncodeEstimates(dir, rows, plans, active);
   const counts = useMemo(() => countFormats(readable), [readable]);
+  const ceiling = useMemo(() => bitrateCeiling(readable), [readable]);
   const issues = useMemo(() => formatIssues(readable, noteSampleStems(diffs?.map(({ map }) => map) ?? [])), [readable, diffs]);
   const convertCounts = useMemo(() => {
     const count = (to: "ogg" | "wav") => readable.filter((row) => {
@@ -99,6 +114,80 @@ export function Optimize({ dir, active, loaded }: {
     change.after += "size" in result ? (converting ? result.size : Math.min(result.size, row.size)) : row.size;
   }
   const delta = change.after - change.before;
+  const estimating = change.planned > 0 && change.done < change.planned && !(change.waiting && !inTauri);
+  const reading = !rows && samples.length > 0;
+
+  // Long work also shows in the title-bar island, so it stays visible while scrolling.
+  useIslandActivity("optimize", !active ? null
+    : reading ? { label: t("optimize.island.reading"), detail: `${scanned}/${samples.length}`, progress: scanned / samples.length }
+    : estimating ? { label: t("optimize.island.estimating"), detail: `${change.done}/${change.planned}`, progress: change.done / change.planned }
+    : null);
+  // When an estimate finishes, the island briefly shows what it came to.
+  const { flash } = useIsland();
+  const wasEstimating = useRef(false);
+  useEffect(() => {
+    if (wasEstimating.current && !estimating && active && change.planned > 0 && delta !== 0) {
+      flash(delta < 0
+        ? { label: t("optimize.saves", { size: formatBytes(-delta) }), tone: "done" }
+        : { label: t("optimize.grows", { size: formatBytes(delta) }), tone: "warn" });
+    }
+    wasEstimating.current = estimating;
+  }, [estimating, active, change.planned, delta, flash, t]);
+
+  // What Apply would write: every estimated change, except re-encodes that wouldn't save.
+  const ready: SampleChange[] = readable.flatMap((row) => {
+    const plan = plans.get(row.file);
+    if (!plan || !("to" in plan)) return [];
+    const result = estimate(row.file, plan);
+    if (!result || "error" in result) return [];
+    return plan.output !== row.file || result.size < row.size ? [{ info: row, target: plan }] : [];
+  });
+  const [confirming, setConfirming] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(CONFIRM_SECONDS);
+  const [applying, setApplying] = useState<{ done: number; total: number } | null>(null);
+  const [outcome, setOutcome] = useState<ApplyResult | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!confirming) return;
+    setSecondsLeft(CONFIRM_SECONDS);
+    const started = performance.now();
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, CONFIRM_SECONDS - Math.floor((performance.now() - started) / 1000));
+      setSecondsLeft(left);
+      if (!left) window.clearInterval(timer);
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [confirming]);
+  useIslandActivity("optimize-apply", applying && {
+    label: t("optimize.apply.island"), detail: `${applying.done}/${applying.total}`, progress: applying.done / Math.max(1, applying.total),
+  });
+
+  const texts = useMemo(() => [...(diffs ?? []).map(({ file, text }) => ({ name: file, text })), ...(loaded?.osb ?? [])], [diffs, loaded?.osb]);
+  const renameCount = useMemo(() => (confirming ? referenceChanges(ready, texts).length : 0), [confirming, ready, texts]);
+  const toOgg = ready.filter(({ info, target }) => target.to === "ogg" && target.output !== info.file);
+  const toWav = ready.filter(({ target }) => target.to === "wav");
+  const reencode = ready.filter(({ info, target }) => target.output === info.file);
+  const canApply = Boolean(onApply) && ready.length > 0 && !estimating && !applying && !busy;
+
+  async function apply() {
+    if (!onApply || secondsLeft > 0) return;
+    const changes = ready;
+    setConfirming(false);
+    setOutcome(null);
+    setApplyError(null);
+    setApplying({ done: 0, total: changes.length });
+    try {
+      const result = await onApply(changes, (done, total) => setApplying({ done, total }));
+      setOutcome(result);
+      flash(result.failed.length
+        ? { label: t("optimize.apply.someFailed"), tone: "warn" }
+        : { label: tn("optimize.apply.done", result.changed), tone: "done" });
+    } catch (error) {
+      setApplyError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setApplying(null);
+    }
+  }
 
   // A diff-style change: green when smaller, red when larger, a dimmed ±0 when it stays.
   const unchanged = (reason: string) => <Text size="sm" c="dimmed" title={reason} aria-label={reason}>±0</Text>;
@@ -172,8 +261,10 @@ export function Optimize({ dir, active, loaded }: {
           </Accordion.Control>
           <Accordion.Panel>
             <Stack gap="sm">
-              {rows ? <OptimizeReduce options={options} onChange={setOptions} counts={counts} changes={convertCounts} />
+              {rows ? <OptimizeReduce options={options} onChange={setOptions} counts={counts} changes={convertCounts} ceiling={ceiling} />
                 : <Text size="xs" c="dimmed">{t("optimize.scanning")}</Text>}
+              {estimating && <ProgressLine value={change.done / change.planned} label={t("optimize.island.estimating")} />}
+              {applying && <ProgressLine value={applying.done / Math.max(1, applying.total)} label={t("optimize.apply.island")} />}
               {readable.length > 0 && <Text size="xs" c="dimmed" role="status">
                 {change.planned === 0 ? t("optimize.noChanges")
                   : change.waiting && !inTauri ? t("optimize.desktopOnly")
@@ -181,6 +272,27 @@ export function Optimize({ dir, active, loaded }: {
                   : t(delta <= 0 ? "optimize.estimate" : "optimize.estimateGrows",
                     { before: formatBytes(change.before), after: formatBytes(change.after), saved: formatBytes(Math.abs(delta)) })}
               </Text>}
+              {ready.length > 0 && (
+                <Group gap="sm">
+                  <Button size="xs" disabled={!canApply} loading={Boolean(applying)} onClick={() => setConfirming(true)}>
+                    {t("optimize.apply.button")}
+                  </Button>
+                  {!onApply && <Text size="xs" c="dimmed">{t("optimize.apply.desktopOnly")}</Text>}
+                </Group>
+              )}
+              {applyError && <Alert color="red" variant="light" title={t("optimize.apply.someFailed")}>{applyError}</Alert>}
+              {outcome && (
+                <Alert className="panel-enter" color={outcome.failed.length ? "orange" : "teal"} variant="light"
+                  title={outcome.failed.length ? t("optimize.apply.someFailed") : tn("optimize.apply.done", outcome.changed)}>
+                  <Stack gap={4}>
+                    <Text size="xs">{t("optimize.apply.summary", { changed: outcome.changed, renamed: outcome.renamed })}</Text>
+                    {outcome.kept > 0 && <Text size="xs" c="dimmed">{tn("optimize.apply.kept", outcome.kept)}</Text>}
+                    {outcome.failed.map(({ file, message }) => (
+                      <Text key={file} size="xs" style={{ overflowWrap: "anywhere" }}><b>{file}</b> {message}</Text>
+                    ))}
+                  </Stack>
+                </Alert>
+              )}
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
@@ -193,7 +305,12 @@ export function Optimize({ dir, active, loaded }: {
           </Accordion.Control>
           <Accordion.Panel>
             <Stack gap={6}>
-              {!rows ? <Text size="sm" c="dimmed" role="status">{t("optimize.scanning")}</Text>
+              {!rows ? (
+                <Stack gap={6} role="status">
+                  <Text size="sm" c="dimmed">{t("optimize.scanning")}{reading ? ` ${scanned}/${samples.length}` : ""}</Text>
+                  {reading && <ProgressLine value={scanned / samples.length} label={t("optimize.island.reading")} />}
+                </Stack>
+              )
                 : rows.length === 0 ? <Text size="sm" c="dimmed">{t("optimize.empty")}</Text> : (
                   <>
                     {summary && (
@@ -204,7 +321,7 @@ export function Optimize({ dir, active, loaded }: {
                         )}
                       </Group>
                     )}
-                    <Paper className="workbench-panel" withBorder>
+                    <Paper className="workbench-panel panel-enter" withBorder>
                       {/* A fixed height keeps long keysound sets from stretching the page. */}
                       <ScrollArea.Autosize mah={300} type="auto">
                         <Table verticalSpacing={6} highlightOnHover stickyHeader miw={600}>
@@ -246,6 +363,27 @@ export function Optimize({ dir, active, loaded }: {
         </Accordion.Item>
       </Accordion>
       <Text size="xs" c="dimmed">{t("optimize.readOnly")}</Text>
+      <Modal opened={confirming} centered onClose={() => setConfirming(false)} title={t("optimize.apply.title")}
+        classNames={{ content: "workbench-modal" }} transitionProps={dialogMotion(reducedMotion)}>
+        <Stack gap="sm">
+          <List size="sm" spacing={4}>
+            {toOgg.length > 0 && toOgg[0]!.target.to === "ogg" && (
+              <List.Item>{tn("optimize.apply.toOgg", toOgg.length, { kbps: toOgg[0]!.target.kbps })}</List.Item>
+            )}
+            {toWav.length > 0 && <List.Item>{tn("optimize.apply.toWav", toWav.length)}</List.Item>}
+            {reencode.length > 0 && <List.Item>{tn("optimize.apply.reencode", reencode.length)}</List.Item>}
+            {renameCount > 0 && <List.Item>{tn("optimize.apply.renames", renameCount)}</List.Item>}
+          </List>
+          {toOgg.length + toWav.length > 0 && <Text size="xs" c="dimmed">{t("optimize.apply.removes")}</Text>}
+          <Text size="sm" c="orange.3">{t("optimize.apply.warning")}</Text>
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" size="xs" data-autofocus onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
+            <Button size="xs" disabled={secondsLeft > 0 || !canApply} onClick={() => { void apply(); }}>
+              {secondsLeft > 0 ? t("optimize.apply.countdown", { seconds: secondsLeft }) : t("optimize.apply.confirm")}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   );
 }

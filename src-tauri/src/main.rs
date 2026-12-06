@@ -48,14 +48,39 @@ struct DifficultyWrite {
 struct Mapset {
     files: Vec<String>,
     osu: Vec<TextFile>,
+    /// Storyboard scripts, read so sample renames can reach their Sample events too.
+    osb: Vec<TextFile>,
 }
 
 #[tauri::command]
 fn default_songs_folder() -> Option<String> {
     // Stable's default Windows install. Other platforms pick their Songs folder once.
     let base = std::env::var_os("LOCALAPPDATA")?;
-    let songs = Path::new(&base).join("osu!").join("Songs");
-    songs.is_dir().then(|| songs.to_string_lossy().into_owned())
+    songs_in_install(&Path::new(&base).join("osu!")).map(|songs| songs.to_string_lossy().into_owned())
+}
+
+/// The Songs folder of an osu!stable install: the one its newest user config names with
+/// BeatmapDirectory, which may be moved elsewhere, or else the install's own Songs folder.
+fn songs_in_install(install: &Path) -> Option<PathBuf> {
+    let mut configs: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(install).ok()?.flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            name.starts_with("osu!.") && name.ends_with(".cfg") && name != "osu!.cfg"
+        })
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    configs.sort_by(|a, b| b.0.cmp(&a.0));
+    let named = configs.iter().find_map(|(_, config)| {
+        let text = fs::read_to_string(config).ok()?;
+        let value = text.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            key.trim().eq_ignore_ascii_case("BeatmapDirectory").then(|| value.trim().to_owned())
+        })?;
+        // Stable writes Windows separators; a relative path is inside the install.
+        let songs = install.join(value.replace('\\', std::path::MAIN_SEPARATOR_STR));
+        songs.is_dir().then_some(songs)
+    });
+    named.or_else(|| Some(install.join("Songs")).filter(|songs| songs.is_dir()))
 }
 
 #[tauri::command]
@@ -182,20 +207,27 @@ fn scan_mapset(dir: &Path, include_headers: bool) -> Option<MapsetFolder> {
 fn read_mapset(dir: String) -> Result<Mapset, String> {
     let mut files = Vec::new();
     let mut osu = Vec::new();
+    let mut osb = Vec::new();
     for entry in fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
         if !entry.path().is_file() {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.to_lowercase().ends_with(".osu") {
+        let lower = name.to_lowercase();
+        if lower.ends_with(".osu") {
             let bytes = fs::read(entry.path()).map_err(|e| format!("{name}: {e}"))?;
             // from_utf8 keeps a BOM as U+FEFF, which the parser preserves on write.
             let text = String::from_utf8(bytes).map_err(|_| format!("{name} is not UTF-8"))?;
             osu.push(TextFile { name: name.clone(), text });
+        } else if lower.ends_with(".osb") {
+            // A storyboard that isn't UTF-8 is left out; the app then won't rename into it.
+            if let Ok(text) = String::from_utf8(fs::read(entry.path()).map_err(|e| format!("{name}: {e}"))?) {
+                osb.push(TextFile { name: name.clone(), text });
+            }
         }
         files.push(name);
     }
-    Ok(Mapset { files, osu })
+    Ok(Mapset { files, osu, osb })
 }
 
 const MAX_MEDIA_BYTES: u64 = 16 * 1024 * 1024;
@@ -297,9 +329,9 @@ fn write_difficulties(dir: String, files: Vec<DifficultyWrite>, stamp: String) -
     let mut targets = HashSet::new();
     for file in &files {
         if !is_root_filename(&file.name)
-            || !Path::new(&file.name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("osu"))
+            || !Path::new(&file.name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("osu") || ext.eq_ignore_ascii_case("osb"))
         {
-            return Err("Copy targets must be .osu files in the mapset folder.".into());
+            return Err("Only .osu and .osb files in the mapset folder can be rewritten.".into());
         }
         let target = dir.join(&file.name);
         check_original(&target, file)?;
@@ -320,7 +352,7 @@ fn write_difficulties(dir: String, files: Vec<DifficultyWrite>, stamp: String) -
 
 fn check_original(target: &Path, file: &DifficultyWrite) -> Result<(), String> {
     if !fs::symlink_metadata(target).is_ok_and(|metadata| metadata.is_file()) {
-        return Err(format!("{} is no longer a regular .osu file.", file.name));
+        return Err(format!("{} is no longer a regular file in the mapset folder.", file.name));
     }
     let current = fs::read(target).map_err(|error| format!("{}: {error}", file.name))?;
     if current.as_slice() != file.expected.as_bytes() {
@@ -377,6 +409,8 @@ fn main() {
             read_mapset,
             read_mapset_media,
             sample_trim::write_trimmed_sample,
+            sample_trim::write_converted_sample,
+            sample_trim::remove_replaced_sample,
             vorbis::decode_vorbis,
             vorbis::encode_vorbis,
             vorbis::trim_vorbis,
@@ -390,6 +424,33 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_songs_folder_named_in_stable_config() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().to_path_buf();
+        fs::create_dir_all(dir.join("Songs")).unwrap();
+        let moved = dir.join("Elsewhere").join("My Songs");
+        fs::create_dir_all(&moved).unwrap();
+        fs::write(dir.join("osu!.mapper.cfg"), format!("VolumeMusic = 80\r\nBeatmapDirectory = {}\r\n", moved.display())).unwrap();
+        assert_eq!(songs_in_install(&dir), Some(moved));
+
+        fs::write(dir.join("osu!.mapper.cfg"), "BeatmapDirectory = Elsewhere\\My Songs\r\n").unwrap();
+        assert_eq!(songs_in_install(&dir).map(|path| path.canonicalize().unwrap()),
+            Some(dir.join("Elsewhere").join("My Songs").canonicalize().unwrap()));
+    }
+
+    #[test]
+    fn falls_back_to_the_install_songs_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().to_path_buf();
+        assert_eq!(songs_in_install(&dir), None);
+        fs::create_dir_all(dir.join("Songs")).unwrap();
+        assert_eq!(songs_in_install(&dir), Some(dir.join("Songs")));
+        // A config naming a folder that no longer exists doesn't win.
+        fs::write(dir.join("osu!.mapper.cfg"), "BeatmapDirectory = D:\\gone\r\n").unwrap();
+        assert_eq!(songs_in_install(&dir), Some(dir.join("Songs")));
+    }
 
     #[test]
     fn replaces_the_difficulty_in_place_without_leaving_other_files() {

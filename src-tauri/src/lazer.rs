@@ -300,7 +300,8 @@ fn load_mapset(root: &Path, manifest: Manifest) -> Result<LoadedMapset, String> 
     if !remaining.is_empty() {
         return Err("A difficulty is missing from lazer’s file storage.".into());
     }
-    let data = Mapset { files: files.keys().cloned().collect(), osu };
+    // lazer mapsets are read-only here, so their storyboards are not needed for renames.
+    let data = Mapset { files: files.keys().cloned().collect(), osu, osb: Vec::new() };
     Ok(LoadedMapset { id: manifest.id, store, files, data, reference })
 }
 

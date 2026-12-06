@@ -1,5 +1,7 @@
 import { type Beatmap, Mode, modeOf, parseBeatmap, serializeBeatmap, versionOf } from "./beatmap";
 import { type CopyOptions, type CopyReport, copyHitsounds } from "./copier";
+import { getEdgeSets, getEdgeSound, getHitSample, getHitSound, isSlider, sliderSlides } from "./hitobjects";
+import { storyboardSamples } from "./storyboard";
 
 export interface Difficulty {
   file: string; // file name inside the mapset folder
@@ -38,6 +40,31 @@ export function guessSource(maps: Beatmap[]): number | undefined {
 }
 
 export const canReceiveHitsounds = (map: Beatmap) => modeOf(map) !== Mode.Taiko;
+
+/** Whether a difficulty has anything Copy Hitsound would carry over. Volume alone doesn't count. */
+function hasHitsounding(map: Beatmap): boolean {
+  const sets = new Set(map.timingPoints.map((point) => point.sampleSet));
+  if (sets.size > 1 || map.timingPoints.some((point) => point.sampleIndex > 1)) return true;
+  if (storyboardSamples(map).length) return true;
+  return map.hitObjects.some((object) => {
+    const [normal, addition, index, , file] = getHitSample(object);
+    if (getHitSound(object) || normal || addition || index || file) return true;
+    if (!isSlider(object)) return false;
+    for (let edge = 0; edge <= sliderSlides(object); edge++) {
+      if (getEdgeSound(object, edge) || getEdgeSets(object, edge).some(Boolean)) return true;
+    }
+    return false;
+  });
+}
+
+/**
+ * Why Copy Hitsound can't do anything for a mapset: one difficulty has nowhere to copy to,
+ * and plain hitnormals throughout have nothing to copy. Null when copying could help.
+ */
+export function copyBlocker(maps: Beatmap[]): "single" | "silent" | null {
+  if (maps.length < 2) return "single";
+  return maps.some(hasHitsounding) ? null : "silent";
+}
 
 // Runs the copy on fresh parses, so the loaded difficulties stay untouched and the same
 // call serves both the preview and the final write.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pcmFromTransfer, pcmToTransfer, wavePcm } from "../src/core/sample-pcm";
+import { pcmFromTransfer, pcmToTransfer, pcmToWave16, wavePcm } from "../src/core/sample-pcm";
 import { readWaveLayout } from "../src/core/sample-wave";
 
 function wave(encoding: 1 | 3, bits: number, channels: number, data: number[]) {
@@ -60,5 +60,19 @@ describe("pcm transfer", () => {
     const buffer = new ArrayBuffer(8 + 4);
     new DataView(buffer).setUint32(4, 2, true);
     expect(() => pcmFromTransfer(buffer)).toThrow();
+  });
+});
+
+describe("pcmToWave16", () => {
+  it("writes a 16-bit PCM WAV that reads back to the same samples", () => {
+    const pcm = { sampleRate: 44100, channels: [new Float32Array([0, 0.5, -1, 1]), new Float32Array([0.25, -0.25, 0, 2])] };
+    const bytes = pcmToWave16(pcm);
+    expect(bytes.length).toBe(44 + 4 * 2 * 2);
+    const layout = readWaveLayout(bytes)!;
+    expect(layout).toMatchObject({ sampleRate: 44100, channels: 2, blockAlign: 4, float: false, frames: 4 });
+    const back = wavePcm(bytes, layout);
+    expect(Array.from(back.channels[0]!, (v) => Math.round(v * 1000) / 1000)).toEqual([0, 0.5, -1, 1]);
+    // Out-of-range input is clipped rather than wrapped.
+    expect(Array.from(back.channels[1]!, (v) => Math.round(v * 1000) / 1000)).toEqual([0.25, -0.25, 0, 1]);
   });
 });
