@@ -63,6 +63,7 @@ function devApi(): Plugin {
       .filter((entry) => entry.isDirectory() && /^[0-9a-f]{64}$/i.test(entry.name))
       .map((entry) => scanMapset(join(tmpdir(), entry.name), true))
       .filter((mapset) => mapset !== undefined)
+      .map((mapset) => ({ ...mapset, bytes: folderSize(mapset.path) }))
       .sort((a, b) => b.saved - a.saved),
     read_mapset_media: ({ dir, name }) => {
       if (typeof name !== "string" || /[/\\:]/.test(name) || !/\.(png|jpe?g|webp|wav|ogg|mp3)$/i.test(name)) {
@@ -92,7 +93,7 @@ function devApi(): Plugin {
             if (!command) throw new Error(`unknown command ${req.url}`);
             const result = command(JSON.parse(body || "{}"));
             res.setHeader("Content-Type", Buffer.isBuffer(result) ? "application/octet-stream" : "application/json");
-            res.end(Buffer.isBuffer(result) ? result : JSON.stringify(result));
+            res.end(Buffer.isBuffer(result) ? result : JSON.stringify(result ?? null));
           } catch (e) {
             res.statusCode = 500;
             res.end(String(e));

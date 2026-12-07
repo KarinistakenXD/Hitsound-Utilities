@@ -1,6 +1,7 @@
 import { ActionIcon, AppShell, Button, Center, Group, Loader, Modal, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconBroadcast, IconFolderOpen, IconReload, IconScan, IconX } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { findLazerEdit } from "../core/lazer-edit";
 import { findEditorMapset, isLazerEditFolder, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
@@ -10,6 +11,7 @@ import {
 import { useLanguage } from "./language";
 import { useIsland } from "./island-state";
 import { IslandMorph, IslandStatus } from "./IslandView";
+import { useLazerEdits } from "./lazer-edits";
 import { useLazerFeed } from "./lazer-feed";
 import { dialogMotion } from "./theme";
 import { useMapsetFeed } from "./mapset-feed";
@@ -84,6 +86,17 @@ export function App() {
   const internalSaves = useRef(new Map<string, { saved: number; previous: number }>());
   const editorFile = useStableEditor(songs);
   const lazer = useLazerFeed(showLazer);
+  const lazerEdits = useLazerEdits(true);
+  // Leaving lazer's Edit externally screen imports and removes the folder, so one seen at song select
+  // or during play is left over from a session lazer closed without Finish.
+  const lazerAway = lazer?.activity === "Song select" || lazer?.activity === "Playing";
+  const lazerBeatmapReport = lazer?.beatmap ?? null;
+  const lazerEdit = useMemo(() => lazerAway ? null : findLazerEdit(lazerEdits.folders, lazerBeatmapReport, lazerEdits.fresh),
+    [lazerAway, lazerEdits, lazerBeatmapReport]);
+  const lazerEditPath = lazerEdit?.path ?? null;
+  const lazerEditSaved = lazerEdit?.saved ?? null;
+  // The Edit externally folder already opened, or passed over by choosing another mapset.
+  const followedLazerEdit = useRef<string | null>(null);
   const editorMapset = useMemo(() => findEditorMapset(recent, editorFile), [recent, editorFile]);
   const companion = useMapsetFeed(navigator.userAgent.includes("Windows") ? songs : null, streamCompanionFeed);
   const tosu = useMapsetFeed(songs, tosuFeed);
@@ -93,7 +106,7 @@ export function App() {
     ? recent.find(({ name }) => name.toLowerCase() === streamCompanionFolder.toLowerCase())
     : undefined;
   const tosuMapset = recent.find(({ name }) => name === tosuFolder);
-  const liveMapset = editorFile ? editorMapset : companionMapset ?? tosuMapset ?? null;
+  const liveMapset = editorFile ? editorMapset : lazerEdit ?? companionMapset ?? tosuMapset ?? null;
   const currentMapset = liveMapset ?? (editorFile || lastEditorFeeds ? null : latestSaved);
   const currentPath = currentMapset?.path ?? null;
   const missingLiveMapset = editorFile
@@ -300,7 +313,8 @@ export function App() {
 
   function selectMapset(path: string) {
     if (writeBusy.current) return;
-    openMapset(path, recent.find((mapset) => mapset.path === path)?.saved ?? null);
+    if (lazerEditPath) followedLazerEdit.current = lazerEditPath;
+    openMapset(path, (recent.find((mapset) => mapset.path === path) ?? lazerEdits.folders.find((mapset) => mapset.path === path))?.saved ?? null);
     setManualSelection(path !== currentMapset?.path);
   }
 
@@ -324,6 +338,32 @@ export function App() {
       goToCurrent();
     }
   }, [pending, liveMapset, auto, manualSelection, modal, applying, openingLazer, checking, goToCurrent]);
+
+  useEffect(() => {
+    const followed = followedLazerEdit.current;
+    if (!lazerEditPath) {
+      followedLazerEdit.current = null;
+      // Finish in lazer imports the copy and removes its folder. With no other current mapset to
+      // move to, leave the removed folder instead of showing it as missing.
+      if (followed && !currentPath && !writeBusy.current) {
+        setSelected((selection) => selection?.path === followed ? null : selection);
+      }
+      return;
+    }
+    // Edit externally is the mapper choosing this set, so open a newly mounted folder once, even
+    // from a read-only lazer preview or with nothing open. Mounting the same set again reloads it.
+    // The osu!stable editor (Windows) stays the live mapset while it is open.
+    if (lazerEditPath === followed || !auto || editorFile || modal || applying || openingLazer) return;
+    followedLazerEdit.current = lazerEditPath;
+    closeLazerMapset();
+    setSelected((selection) => ({
+      path: lazerEditPath,
+      saved: lazerEditSaved,
+      revision: selection?.path === lazerEditPath ? selection.revision + 1 : 0,
+    }));
+    setFolderError(null);
+    setManualSelection(false);
+  }, [lazerEditPath, lazerEditSaved, currentPath, auto, editorFile, modal, applying, openingLazer, closeLazerMapset]);
 
   useEffect(() => {
     if (editorNoticeUntil === null) return;
@@ -377,6 +417,7 @@ export function App() {
 
   async function inspectLazer(selection: LazerMapsetRequest) {
     if (openingLazer || writeBusy.current) return;
+    if (lazerEditPath) followedLazerEdit.current = lazerEditPath;
     const request = ++lazerRequest.current;
     const fromPicker = "localId" in selection;
     setOpeningLazer(true);
@@ -427,6 +468,10 @@ export function App() {
   const lazerSetup = !songs && inTauri && (showLazer || lazerLibrary.path !== null);
   const inspectLabel = t("lazer.inspect");
   const inspectCurrent = () => { void inspectLazer({ beatmapId, setId }); };
+  // While lazer has the set mounted, its editable copy is the one to open, not the read-only library.
+  const canOpenLazerEdit = Boolean(lazerEdit) && (Boolean(lazerInspection) || selected?.path !== lazerEditPath);
+  const openLazerEditLabel = t("lazer.openEdit");
+  const openLazerEdit = () => { if (lazerEditPath) selectMapset(lazerEditPath); };
   const returnNotice = pending && (!auto || manualSelection) ? pending : null;
   const workspace = lazerInspection ? { lazer: lazerInspection }
     : selected ? { dir: selected.path, revision: selected.revision } : null;
@@ -455,7 +500,15 @@ export function App() {
             <IslandStatus activity={island} />
           ) : returnNotice ? (
             <MapsetSwitchNotice live={Boolean(liveMapset)} name={returnNotice.name} onGo={goToCurrent} />
-          ) : lazerStatus && (canInspectLazer ? (
+          ) : lazerStatus && (canOpenLazerEdit ? (
+            <div className="activity-island activity-switch">
+              <button type="button" aria-label={openLazerEditLabel} aria-description={lazerStatus}
+                title={`${lazerStatus} · ${openLazerEditLabel}`} onClick={openLazerEdit}>
+                <IconFolderOpen size={14} aria-hidden />
+                <span className="activity-label">{lazerStatus}</span>
+              </button>
+            </div>
+          ) : canInspectLazer && !lazerEdit ? (
             <div className="activity-island activity-switch">
               <button type="button" aria-label={inspectLabel} aria-description={lazerStatus}
                 title={`${lazerStatus} · ${t("lazer.openInDetection")}`} onClick={inspectCurrent}>
@@ -513,7 +566,7 @@ export function App() {
           exitDuration: reducedMotion ? 0 : 185,
         }}>
         <MapsetList open={modal === "mapsets"} songs={songs} lazerFolder={lazerLibrary.path}
-          mapsets={recent} current={currentMapset} live={Boolean(liveMapset)}
+          mapsets={recent} edits={lazerEdits.folders} current={currentMapset} live={Boolean(liveMapset)}
           selected={lazerInspection ? null : selected?.path ?? null} selectedLazer={lazerInspection?.id ?? null}
           error={pickerError} busy={applying || openingLazer} openingLazer={openingLazer}
           onSelect={selectMapset} onSelectLazer={(localId) => { void inspectLazer({ localId }); }} onOpenFolder={chooseMapset} />

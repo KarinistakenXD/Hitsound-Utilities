@@ -29,6 +29,9 @@ struct MapsetFolder {
     images: Vec<String>,
     #[serde(rename = "osuNames", skip_serializing_if = "Vec::is_empty")]
     osu_names: Vec<String>,
+    /// Edit externally folders only: every file's bytes, to tell when lazer has finished copying.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -169,15 +172,46 @@ fn edit_folders_in(temp: &Path) -> Vec<MapsetFolder> {
             name.len() == 64 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
                 && entry.file_type().is_ok_and(|kind| kind.is_dir())
         })
-        .filter_map(|entry| scan_mapset(&entry.path(), true))
+        .filter_map(|entry| {
+            let path = entry.path();
+            scan_mapset(&path, true).map(|mapset| MapsetFolder { bytes: Some(folder_size(&path)), ..mapset })
+        })
         .collect();
     found.sort_by(|a, b| b.saved.cmp(&a.saved));
     found
 }
 
+/// Every temp folder lazer's Edit externally can use. Lazer mounts in .NET's Path.GetTempPath():
+/// GetTempPath2W on Windows, like std::env::temp_dir(); elsewhere TMPDIR, or /tmp/ when TMPDIR is
+/// unset or empty, where Rust falls back to the per-user folder on macOS and keeps an empty TMPDIR.
+/// Flatpak lazer runs with TMPDIR unset and a private /tmp, kept on the host in XDG_RUNTIME_DIR.
+fn lazer_temp_dirs() -> Vec<PathBuf> {
+    #[allow(unused_mut)]
+    let mut dirs = vec![std::env::temp_dir()];
+    #[cfg(unix)]
+    dirs.push(PathBuf::from("/tmp"));
+    #[cfg(target_os = "linux")]
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
+        dirs.push(Path::new(&runtime).join(".flatpak").join("sh.ppy.osu").join("tmp"));
+    }
+    dirs
+}
+
+/// Edit externally folders in each existing absolute folder, newest first. A folder reached twice,
+/// such as through a link, is read once; the paths stay as given (canonical Windows paths are verbatim).
+fn edit_folders_in_all(dirs: &[PathBuf]) -> Vec<MapsetFolder> {
+    let mut seen = HashSet::new();
+    let mut found: Vec<_> = dirs.iter()
+        .filter(|dir| dir.is_absolute() && fs::canonicalize(dir).is_ok_and(|real| seen.insert(real)))
+        .flat_map(|dir| edit_folders_in(dir))
+        .collect();
+    found.sort_by_key(|folder| std::cmp::Reverse(folder.saved));
+    found
+}
+
 #[tauri::command]
 async fn lazer_edit_folders() -> Vec<MapsetFolder> {
-    tauri::async_runtime::spawn_blocking(|| edit_folders_in(&std::env::temp_dir())).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(|| edit_folders_in_all(&lazer_temp_dirs())).await.unwrap_or_default()
 }
 
 fn scan_mapset(dir: &Path, include_headers: bool) -> Option<MapsetFolder> {
@@ -222,6 +256,7 @@ fn scan_mapset(dir: &Path, include_headers: bool) -> Option<MapsetFolder> {
         headers,
         images,
         osu_names,
+        bytes: None,
     })
 }
 
@@ -483,6 +518,58 @@ mod tests {
             Some(dir.join("Elsewhere").join("My Songs").canonicalize().unwrap()));
     }
 
+    fn write_edit_folder(temp: &Path, hash: &str) {
+        fs::create_dir(temp.join(hash)).unwrap();
+        fs::write(temp.join(hash).join("map.osu"), "osu file format v14\n").unwrap();
+    }
+
+    #[test]
+    fn finds_edit_folders_in_every_lazer_temp_folder_once() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        write_edit_folder(first.path(), &"a".repeat(64));
+        write_edit_folder(second.path(), &"b".repeat(64));
+        let dirs = [
+            first.path().to_path_buf(),
+            second.path().to_path_buf(),
+            first.path().join("."),               // the same folder again
+            PathBuf::from(""),                    // an empty TMPDIR: relative, so skipped
+            first.path().join("missing"),
+        ];
+        let found = edit_folders_in_all(&dirs);
+        let names: Vec<_> = found.iter().map(|mapset| mapset.name.as_str()).collect();
+        assert_eq!(names.len(), 2);
+        assert!(names.contains(&"a".repeat(64).as_str()) && names.contains(&"b".repeat(64).as_str()));
+        // Paths keep the folder as given, not a canonical (verbatim on Windows) form.
+        assert!(found.iter().all(|mapset| !mapset.path.starts_with(r"\\?\")));
+        assert!(found.iter().any(|mapset| Path::new(&mapset.path).starts_with(first.path())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_a_linked_temp_folder_once() {
+        let real = tempfile::tempdir().unwrap();
+        let links = tempfile::tempdir().unwrap();
+        write_edit_folder(real.path(), &"c".repeat(64));
+        let link = links.path().join("tmp");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        assert_eq!(edit_folders_in_all(&[real.path().to_path_buf(), link]).len(), 1);
+    }
+
+    #[test]
+    fn looks_where_dotnet_puts_lazer_temp_files() {
+        let dirs = lazer_temp_dirs();
+        assert_eq!(dirs[0], std::env::temp_dir());
+        #[cfg(unix)]
+        assert!(dirs.contains(&PathBuf::from("/tmp")));
+        #[cfg(target_os = "linux")]
+        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) {
+            assert!(dirs.contains(&Path::new(&runtime).join(".flatpak/sh.ppy.osu/tmp")));
+        }
+        #[cfg(windows)]
+        assert_eq!(dirs.len(), 1);
+    }
+
     #[test]
     fn finds_lazer_edit_folders_by_their_hash_names() {
         let root = tempfile::tempdir().unwrap();
@@ -500,6 +587,7 @@ mod tests {
         let found = edit_folders_in(root.path());
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, hash);
+        assert_eq!(found[0].bytes, Some("osu file format v14\n".len() as u64));
     }
 
     #[test]

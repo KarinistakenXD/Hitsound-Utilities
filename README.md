@@ -63,6 +63,12 @@ lazer data folder at startup. In Settings, use **Find osu!lazer** to look again
 or choose a custom data folder. You can also open any saved local lazer set in
 read-only **Detection** through **Mapsets**, including drafts and distinct copies.
 
+**osu!lazer Edit externally.** To change hitsounds in a lazer set, choose
+**File → Edit externally** in lazer's editor. The app opens that editable copy by
+itself a few seconds after lazer finishes copying it (with auto-detect on), and
+lists it in **Mapsets**. Changes stay in the copy until you click **Finish editing**
+in lazer, which imports them. Flatpak lazer on Linux is supported; Snap is not.
+
 ## Inspiration
 
 Magic-Copy, Hitsound-Detective and Mapping Tools inspired the hitsounding workflow.

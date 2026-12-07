@@ -13,6 +13,8 @@ export interface MapsetFolder {
   headers?: string[];
   images?: string[];
   osuNames?: string[];
+  /** Edit externally folders only: every file's bytes. */
+  bytes?: number;
 }
 
 export interface MapsetFiles {

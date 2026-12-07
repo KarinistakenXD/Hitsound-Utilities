@@ -2,7 +2,8 @@ import { Button, Group, NavLink, ScrollArea, SegmentedControl, Stack, Text, Text
 import { IconFolderOpen, IconSearch } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Mode, modeOf, parseBeatmap } from "../core/beatmap";
-import { inTauri, type LazerCatalog, type LazerCatalogMapset, lazerEditFolders, listLazerMapsets, type MapsetFolder, mapsetHeaders, readLazerCover } from "./backend";
+import { isLazerEditFolder } from "../core/mapset-selection";
+import { inTauri, type LazerCatalog, type LazerCatalogMapset, listLazerMapsets, type MapsetFolder, mapsetHeaders, readLazerCover } from "./backend";
 import { MapsetModeIcons, MODE_INFO, RulesetIcon } from "./DifficultyLabel";
 import { ago } from "./format";
 import { useLanguage } from "./language";
@@ -15,6 +16,8 @@ interface Props {
   songs: string | null;
   lazerFolder: string | null;
   mapsets: MapsetFolder[];
+  /** Sets open in lazer's Edit externally, newest first. */
+  edits: MapsetFolder[];
   current: MapsetFolder | null;
   live: boolean;
   selected: string | null;
@@ -73,21 +76,16 @@ function readHeader(text: string) {
 }
 
 export function MapsetList({
-  open, songs, lazerFolder, mapsets, current, live, selected, selectedLazer, error, busy, openingLazer,
+  open, songs, lazerFolder, mapsets, edits: editFolders, current, live, selected, selectedLazer, error, busy, openingLazer,
   onSelect, onSelectLazer, onOpenFolder,
 }: Props) {
   const { t } = useLanguage();
   // The indexing effect outlives a render, so it reads the current language through this.
   const text = useRef(t);
   text.current = t;
-  // Sets open in lazer's Edit externally, looked up each time the picker opens.
-  const [edits, setEdits] = useState<ReturnType<typeof preview>[]>([]);
-  useEffect(() => {
-    if (!open) return;
-    let current = true;
-    lazerEditFolders().then((found) => { if (current) setEdits(found.map(preview)); }, () => { if (current) setEdits([]); });
-    return () => { current = false; };
-  }, [open]);
+  // The pinned card already shows the one lazer is editing now.
+  const edits = useMemo(() => editFolders.filter(({ path }) => path !== current?.path).map(preview),
+    [editFolders, current?.path]);
   const catalogCache = useRef(new Map<string, ReturnType<typeof preview>>());
   const [catalog, setCatalog] = useState(catalogCache.current);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -221,7 +219,7 @@ export function MapsetList({
         <Stack gap={4}>
           <Text size="xs" className="mapset-current-label">{live ? t("picker.current") : t("picker.latest")}</Text>
           <MapsetCard mapset={pinned} active={pinned.path === selected} pinned busy={busy}
-            showSource={source === "all"} onSelect={() => onSelect(pinned.path)} />
+            showSource={source === "all" && !isLazerEditFolder(pinned.path)} onSelect={() => onSelect(pinned.path)} />
         </Stack>
       )}
       {edits.length > 0 && source !== "stable" && (

@@ -264,6 +264,7 @@
   "lazer.lastReported": "(last reported)",
   "lazer.inspect": "Open current osu!lazer mapset in Detection",
   "lazer.openInDetection": "Open in Detection",
+  "lazer.openEdit": "Open lazer's Edit externally copy",
   "lazer.activeBeatmap": "osu!lazer active beatmap",
   "lazer.closePreview": "Close Detection preview",
   "about.title": "About Hitsound Utilities",

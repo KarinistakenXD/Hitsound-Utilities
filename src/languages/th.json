@@ -264,6 +264,7 @@
   "lazer.lastReported": "(รายงานล่าสุด)",
   "lazer.inspect": "เปิดแมพเซ็ตปัจจุบันของ osu!lazer ในตรวจสอบ",
   "lazer.openInDetection": "เปิดในตรวจสอบ",
+  "lazer.openEdit": "เปิดสำเนา Edit externally ของ lazer",
   "lazer.activeBeatmap": "บีตแมพที่เปิดอยู่ใน osu!lazer",
   "lazer.closePreview": "ปิดตัวอย่างตรวจสอบ",
   "about.title": "เกี่ยวกับ Hitsound Utilities",
