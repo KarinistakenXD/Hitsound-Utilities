@@ -1,11 +1,13 @@
-import { ActionIcon, Button, Group, Popover, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Group, Popover, Progress, Stack, Text, Title, Tooltip } from "@mantine/core";
 import {
   IconArrowLeft, IconArrowRight, IconBrandGithub, IconDownload, IconInfoCircle, IconMinus,
   IconSettings, IconSquare, IconSquares, IconX,
 } from "@tabler/icons-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { inTauri, latestRelease, openProjectLink, type ProjectLink, type ReleaseCheck } from "./backend";
+import {
+  inTauri, installUpdate, latestRelease, openProjectLink, type ProjectLink, type ReleaseCheck, type UpdateProgress,
+} from "./backend";
 import { useLanguage } from "./language";
 import { useReducedMotion } from "./motion";
 
@@ -45,7 +47,7 @@ export function TitleBar({ activity, tools, canBack, canForward, writing, onBack
       </div>
       <Group gap={3} wrap="nowrap" className="title-bar-actions">
         {tools}
-        <ReleaseMenu onError={onError} />
+        <ReleaseMenu writing={writing} onError={onError} />
         <Tooltip label={t("titleBar.repository")}>
           <ActionIcon variant="subtle" className="toolbar-button" aria-label={t("titleBar.repository")}
             onClick={() => { onError(null); void openProjectLink("repository").catch(() => onError(cannotOpen)); }}>
@@ -68,16 +70,19 @@ export function TitleBar({ activity, tools, canBack, canForward, writing, onBack
   );
 }
 
-function ReleaseMenu({ onError }: { onError: (message: string | null) => void }) {
+function ReleaseMenu({ writing, onError }: { writing: boolean; onError: (message: string | null) => void }) {
   const { t } = useLanguage();
   const reducedMotion = useReducedMotion();
   const [result, setResult] = useState<ReleaseCheck | null>(null);
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [installing, setInstalling] = useState<UpdateProgress | null>(null);
+  const [installFailed, setInstallFailed] = useState(false);
 
   const check = useCallback(async () => {
     setChecking(true);
     setFailed(false);
+    setInstallFailed(false);
     try {
       setResult(await latestRelease());
     } catch {
@@ -89,8 +94,24 @@ function ReleaseMenu({ onError }: { onError: (message: string | null) => void })
 
   useEffect(() => { void check(); }, [check]);
 
+  async function install() {
+    setInstallFailed(false);
+    setInstalling({ step: "downloading", downloaded: 0, total: null });
+    try {
+      await installUpdate(setInstalling);
+    } catch {
+      setInstallFailed(true);
+    }
+    setInstalling(null);
+  }
+
   const available = result?.updateAvailable && !failed;
-  const message = checking ? t("updates.checking")
+  const percent = installing?.step === "downloading" && installing.total
+    ? Math.min(100, Math.round((installing.downloaded / installing.total) * 100)) : null;
+  const message = installing?.step === "installing" ? t("updates.installing")
+    : installing ? (percent === null ? t("updates.downloading") : t("updates.downloadingPercent", { percent }))
+    : installFailed ? t("updates.installFailed")
+    : checking ? t("updates.checking")
     : failed ? t("updates.failed")
     : available ? t("updates.available", { version: result.latest ?? "" })
     : result?.latest ? t("updates.current") : t("updates.none");
@@ -117,7 +138,17 @@ function ReleaseMenu({ onError }: { onError: (message: string | null) => void })
             {result && <Text size="xs" c="dimmed">{t("updates.installed", { version: result.installed })}</Text>}
           </Group>
           <Text size="xs" role="status">{message}</Text>
-          <Button size="compact-xs" variant="light" disabled={checking} onClick={() => void check()}>{t("updates.check")}</Button>
+          {installing && <Progress size="xs" value={installing.step === "installing" ? 100 : percent ?? 100}
+            animated={percent === null || installing.step === "installing"} aria-hidden />}
+          {available && inTauri && <>
+            <Button size="compact-xs" disabled={writing || installing !== null} onClick={() => void install()}>
+              {t("updates.install")}
+            </Button>
+            {writing && <Text size="xs" c="dimmed">{t("updates.waitForWrite")}</Text>}
+          </>}
+          <Button size="compact-xs" variant="light" disabled={checking || installing !== null} onClick={() => void check()}>
+            {t("updates.check")}
+          </Button>
           <Button size="compact-xs" variant="subtle" onClick={() => {
             onError(null);
             void openProjectLink("releases").catch(() => onError(t("titleBar.cannotOpen")));

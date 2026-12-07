@@ -3,6 +3,8 @@ use std::time::Duration;
 use reqwest::{header, StatusCode, Url};
 use semver::Version;
 use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri_plugin_updater::UpdaterExt;
 
 const RELEASE_API: &str = "https://api.github.com/repos/KarinistakenXD/Hitsound-Utilities/releases/latest";
 
@@ -79,6 +81,31 @@ pub async fn latest_release(app: tauri::AppHandle) -> Result<ReleaseCheck, Strin
     let release = response.error_for_status().map_err(|error| error.to_string())?
         .json::<GitHubRelease>().await.map_err(|error| error.to_string())?;
     release_check(installed, &release.tag_name)
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "step")]
+pub enum UpdateProgress {
+    Downloading { downloaded: u64, total: Option<u64> },
+    Installing,
+}
+
+/// Downloads the signed update from the stable release's `latest.json`, installs it and
+/// restarts. On Windows the installer closes the app itself before it replaces the files.
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle, progress: Channel<UpdateProgress>) -> Result<(), String> {
+    let update = app.updater().map_err(|error| error.to_string())?
+        .check().await.map_err(|error| error.to_string())?
+        .ok_or_else(|| "This release can't be installed from the app.".to_owned())?;
+    let mut downloaded = 0u64;
+    update.download_and_install(
+        |chunk, total| {
+            downloaded += chunk as u64;
+            let _ = progress.send(UpdateProgress::Downloading { downloaded, total });
+        },
+        || { let _ = progress.send(UpdateProgress::Installing); },
+    ).await.map_err(|error| error.to_string())?;
+    app.restart()
 }
 
 fn release_check(installed: &Version, tag: &str) -> Result<ReleaseCheck, String> {

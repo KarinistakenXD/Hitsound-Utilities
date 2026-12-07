@@ -18,6 +18,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: python tests/test.py
+      - name: Check the update signing key
+        run: node -e "if (!require('./src-tauri/tauri.conf.json').plugins.updater.pubkey) { console.error('Add the updater public key to src-tauri/tauri.conf.json'); process.exit(1) }"
 
   bundle:
     name: Bundle (${{ matrix.platform }})
@@ -30,8 +32,8 @@ jobs:
         include:
           - { platform: Windows x64, os: windows-latest, target: x86_64-pc-windows-msvc, args: "--bundles nsis" }
           - { platform: Linux x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, args: "--bundles appimage" }
-          - { platform: macOS Apple silicon, os: macos-15, target: aarch64-apple-darwin, args: "--target aarch64-apple-darwin --bundles dmg" }
-          - { platform: macOS Intel, os: macos-15-intel, target: x86_64-apple-darwin, args: "--target x86_64-apple-darwin --bundles dmg" }
+          - { platform: macOS Apple silicon, os: macos-15, target: aarch64-apple-darwin, args: "--target aarch64-apple-darwin --bundles app,dmg" }
+          - { platform: macOS Intel, os: macos-15-intel, target: x86_64-apple-darwin, args: "--target x86_64-apple-darwin --bundles app,dmg" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -49,12 +51,14 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: ${{ github.ref_type == 'tag' && format('Hitsound Utilities {0}', github.ref_name) || '' }}
           releaseDraft: true
-          includeUpdaterJson: false
-          args: --config src-tauri/tauri.lazer.conf.json ${{ matrix.args }}
+          includeUpdaterJson: true
+          args: --config src-tauri/tauri.lazer.conf.json --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         if: github.ref_type != 'tag'
         with:

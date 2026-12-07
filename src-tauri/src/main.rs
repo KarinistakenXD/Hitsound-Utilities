@@ -420,6 +420,7 @@ fn replace_difficulty(target: &Path, file: &DifficultyWrite, stamp: &str) -> Res
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(lazer::Inspection::default())
         .manage(lazer::Catalog::default())
         .setup(|_app| {
@@ -436,6 +437,7 @@ fn main() {
             mapset_headers,
             mapset_online::online_mapset_status,
             project::latest_release,
+            project::install_update,
             project::open_project_link,
             project::open_mapper_profile,
             active_editor_file,

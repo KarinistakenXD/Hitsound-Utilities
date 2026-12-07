@@ -1,7 +1,7 @@
 // File operations for the UI, implemented by the Rust side (src-tauri).
 // In a plain browser (`npm run dev` without Tauri) the same calls go to a small dev
 // server in vite.config.ts, so the UI can be worked on and tested in any browser.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Mode } from "../core/beatmap";
 import { type Pcm, pcmFromTransfer, pcmToTransfer } from "../core/sample-pcm";
@@ -111,6 +111,17 @@ const projectLinks = {
 export type ProjectLink = keyof typeof projectLinks;
 
 export const latestRelease = () => call<ReleaseCheck>("latest_release");
+
+export type UpdateProgress =
+  | { step: "downloading"; downloaded: number; total: number | null }
+  | { step: "installing" };
+
+/** Downloads, installs and restarts into the signed update. Resolves only if the restart did not happen. */
+export function installUpdate(onProgress: (progress: UpdateProgress) => void) {
+  const progress = new Channel<UpdateProgress>();
+  progress.onmessage = onProgress;
+  return invoke<void>("install_update", { progress });
+}
 
 export async function openProjectLink(link: ProjectLink) {
   if (inTauri) return invoke<void>("open_project_link", { link });
