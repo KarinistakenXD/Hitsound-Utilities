@@ -5,7 +5,7 @@ import { findLazerEdit } from "../core/lazer-edit";
 import { findEditorMapset, isLazerEditFolder, isMapsetInSongs, MAPSET_REFRESH_MS, type MapsetSelection, type RefreshReason, selectRecentMapset } from "../core/mapset-selection";
 import { type MapsetHistory, recordMapsetVisit } from "../core/mapset-history";
 import {
-  defaultSongsFolder, inTauri, type LazerMapset, type LazerMapsetRequest, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
+  bringWindowToFront, defaultSongsFolder, inTauri, type LazerMapset, type LazerMapsetRequest, type MapsetFolder, openLazerMapset, pickFolder, readMapset, recentMapsets,
   resolveLazerLibrary, resolveSongsFolder, revealMapsetFile,
 } from "./backend";
 import { useLanguage } from "./language";
@@ -97,7 +97,26 @@ export function App() {
   const lazerEditSaved = lazerEdit?.saved ?? null;
   // The Edit externally folder already opened, or passed over by choosing another mapset.
   const followedLazerEdit = useRef<string | null>(null);
+  // What was open before the app moved to an Edit externally folder, to go back to after Finish.
+  const beforeLazerEdit = useRef<{ lazer: string } | { path: string } | null>(null);
+  const currentView = useRef<{ lazer: string } | { path: string } | null>(null);
+  const inspectLazerLatest = useRef<(selection: LazerMapsetRequest) => Promise<void>>(async () => {});
+  const lazerReturn = useRef<LazerMapsetRequest | null>(null);
   const editorMapset = useMemo(() => findEditorMapset(recent, editorFile), [recent, editorFile]);
+  // Whichever the mapper did last wins: mounting a set with lazer's Edit externally, or opening a
+  // file in the osu!stable editor. A stable editor left open doesn't hide a set mounted after it.
+  const [lazerEditOverEditor, setLazerEditOverEditor] = useState<string | null>(null);
+  const lastLazerEditPath = useRef<string | null>(null);
+  const lastEditorFile = useRef<string | null>(null);
+  useEffect(() => {
+    if (lazerEditPath && lazerEditPath !== lastLazerEditPath.current) setLazerEditOverEditor(lazerEditPath);
+    lastLazerEditPath.current = lazerEditPath;
+  }, [lazerEditPath]);
+  useEffect(() => {
+    if (editorFile && editorFile !== lastEditorFile.current) setLazerEditOverEditor(null);
+    lastEditorFile.current = editorFile;
+  }, [editorFile]);
+  const stableEditorLive = Boolean(editorFile) && !(lazerEditPath && lazerEditOverEditor === lazerEditPath);
   const companion = useMapsetFeed(navigator.userAgent.includes("Windows") ? songs : null, streamCompanionFeed);
   const tosu = useMapsetFeed(songs, tosuFeed);
   const streamCompanionFolder = companion === lastEditorFeeds?.companion ? null : companion?.name ?? null;
@@ -106,8 +125,8 @@ export function App() {
     ? recent.find(({ name }) => name.toLowerCase() === streamCompanionFolder.toLowerCase())
     : undefined;
   const tosuMapset = recent.find(({ name }) => name === tosuFolder);
-  const liveMapset = editorFile ? editorMapset : lazerEdit ?? companionMapset ?? tosuMapset ?? null;
-  const currentMapset = liveMapset ?? (editorFile || lastEditorFeeds ? null : latestSaved);
+  const liveMapset = stableEditorLive ? editorMapset : lazerEdit ?? companionMapset ?? tosuMapset ?? null;
+  const currentMapset = liveMapset ?? (stableEditorLive || lastEditorFeeds ? null : latestSaved);
   const currentPath = currentMapset?.path ?? null;
   const missingLiveMapset = editorFile
     ? editorMapset ? null : editorFile
@@ -314,6 +333,8 @@ export function App() {
   function selectMapset(path: string) {
     if (writeBusy.current) return;
     if (lazerEditPath) followedLazerEdit.current = lazerEditPath;
+    if (path !== lazerEditPath) beforeLazerEdit.current = null;
+    else if (!beforeLazerEdit.current && selected?.path !== path) beforeLazerEdit.current = currentView.current;
     openMapset(path, (recent.find((mapset) => mapset.path === path) ?? lazerEdits.folders.find((mapset) => mapset.path === path))?.saved ?? null);
     setManualSelection(path !== currentMapset?.path);
   }
@@ -343,18 +364,33 @@ export function App() {
     const followed = followedLazerEdit.current;
     if (!lazerEditPath) {
       followedLazerEdit.current = null;
-      // Finish in lazer imports the copy and removes its folder. With no other current mapset to
-      // move to, leave the removed folder instead of showing it as missing.
-      if (followed && !currentPath && !writeBusy.current) {
+      const back = beforeLazerEdit.current;
+      beforeLazerEdit.current = null;
+      const view = currentView.current;
+      const showingFollowed = followed !== null && view !== null && "path" in view && view.path === followed;
+      if (!followed || writeBusy.current) return;
+      // Finish in lazer imports the copy and removes its folder. Go back to what was open before:
+      // lazer's library copy again (now with the imported changes), or the earlier mapset.
+      if (showingFollowed && back && "lazer" in back) {
+        setSelected(null);
+        void inspectLazerLatest.current(lazerReturn.current ?? { localId: back.lazer });
+      } else if (showingFollowed && back && "path" in back && back.path !== followed) {
+        openMapset(back.path, null);
+        setManualSelection(back.path !== currentPath);
+      } else if (!currentPath) {
+        // With no other current mapset to move to, leave the removed folder instead of showing it as missing.
         setSelected((selection) => selection?.path === followed ? null : selection);
       }
       return;
     }
     // Edit externally is the mapper choosing this set, so open a newly mounted folder once, even
     // from a read-only lazer preview or with nothing open. Mounting the same set again reloads it.
-    // The osu!stable editor (Windows) stays the live mapset while it is open.
-    if (lazerEditPath === followed || !auto || editorFile || modal || applying || openingLazer) return;
+    // A file opened in the osu!stable editor (Windows) after the mount takes over instead.
+    if (lazerEditPath === followed || !auto || stableEditorLive || modal || applying || openingLazer) return;
     followedLazerEdit.current = lazerEditPath;
+    if (!beforeLazerEdit.current && currentView.current && !("path" in currentView.current && currentView.current.path === lazerEditPath)) {
+      beforeLazerEdit.current = currentView.current;
+    }
     closeLazerMapset();
     setSelected((selection) => ({
       path: lazerEditPath,
@@ -363,7 +399,9 @@ export function App() {
     }));
     setFolderError(null);
     setManualSelection(false);
-  }, [lazerEditPath, lazerEditSaved, currentPath, auto, editorFile, modal, applying, openingLazer, closeLazerMapset]);
+    // The mapper is in lazer and about to edit, so show the editable copy in front of it.
+    void bringWindowToFront().catch(() => {});
+  }, [lazerEditPath, lazerEditSaved, currentPath, auto, stableEditorLive, modal, applying, openingLazer, closeLazerMapset, openMapset]);
 
   useEffect(() => {
     if (editorNoticeUntil === null) return;
@@ -418,6 +456,7 @@ export function App() {
   async function inspectLazer(selection: LazerMapsetRequest) {
     if (openingLazer || writeBusy.current) return;
     if (lazerEditPath) followedLazerEdit.current = lazerEditPath;
+    beforeLazerEdit.current = null;
     const request = ++lazerRequest.current;
     const fromPicker = "localId" in selection;
     setOpeningLazer(true);
@@ -468,6 +507,10 @@ export function App() {
   const lazerSetup = !songs && inTauri && (showLazer || lazerLibrary.path !== null);
   const inspectLabel = t("lazer.inspect");
   const inspectCurrent = () => { void inspectLazer({ beatmapId, setId }); };
+  // Read by the Edit externally follow effect, which must not rerun on every view change.
+  currentView.current = lazerInspection ? { lazer: lazerInspection.id } : selected ? { path: selected.path } : null;
+  inspectLazerLatest.current = inspectLazer;
+  lazerReturn.current = canInspectLazer ? { beatmapId, setId } : null;
   // While lazer has the set mounted, its editable copy is the one to open, not the read-only library.
   const canOpenLazerEdit = Boolean(lazerEdit) && (Boolean(lazerInspection) || selected?.path !== lazerEditPath);
   const openLazerEditLabel = t("lazer.openEdit");

@@ -2,6 +2,7 @@
 // In a plain browser (`npm run dev` without Tauri) the same calls go to a small dev
 // server in vite.config.ts, so the UI can be worked on and tested in any browser.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Mode } from "../core/beatmap";
 import { type Pcm, pcmFromTransfer, pcmToTransfer } from "../core/sample-pcm";
@@ -113,6 +114,14 @@ const projectLinks = {
 export type ProjectLink = keyof typeof projectLinks;
 
 export const latestRelease = () => call<ReleaseCheck>("latest_release");
+
+/** Restores and focuses the app window, for when it follows something the mapper just did elsewhere. */
+export async function bringWindowToFront() {
+  if (!inTauri) return;
+  const window = getCurrentWindow();
+  await window.unminimize();
+  await window.setFocus();
+}
 
 export type UpdateProgress =
   | { step: "downloading"; downloaded: number; total: number | null }
