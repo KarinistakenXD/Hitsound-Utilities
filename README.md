@@ -4,7 +4,7 @@
 
 Hitsound Utilities is a community project focused on simplifying osu! hitsounding workflows.
 
-It is built with AI assistance, including much of the initial implementation. The maintainer directs and approves each change, reviews the code, tests it on real mapsets and checks for anything that could make the app behave unexpectedly. Changes are guided by practical mapping feedback and covered by reproducible tests.
+Commit Via Claude if you see claude as contributor, the projects used to be AI-assisted but no, it already got rewritten 
 
 Bug reports, technical feedback and contributions are welcome.
 
