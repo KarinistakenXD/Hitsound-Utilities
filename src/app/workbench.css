@@ -709,6 +709,10 @@
   background: var(--workbench-inset);
 }
 
+.delay-warning[data-listen] {
+  border-inline-start-color: var(--mantine-color-yellow-5);
+}
+
 .finding-row[data-kind="no-note"] td:first-child,
 .finding-row[data-kind="nearby"] td:first-child,
 .finding-row[data-kind="file"] td:first-child {

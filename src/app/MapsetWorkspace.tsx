@@ -17,7 +17,7 @@ import { useIslandActivity } from "./island-state";
 import { Optimize } from "./Optimize";
 import { applySampleChanges, type SampleChange } from "./optimize-apply";
 import { removeSampleDelay } from "./sample-audio";
-import type { SampleDelayResolution } from "./SampleDelay";
+import type { SampleCut, SampleDelayResolution } from "./SampleDelay";
 
 // The held tab pill's width scale in workbench.css.
 const HELD_GROW = 1.08;
@@ -208,14 +208,14 @@ export function MapsetWorkspace({
     }, ({ failed }) => failed.length === 0);
   }
 
-  async function resolveSampleDelays(files: string[]) {
+  async function resolveSampleDelays(cuts: SampleCut[]) {
     if (!dir) throw new Error(t("mapset.needFolder"));
     return writeMapset(async () => {
       const result: SampleDelayResolution = { resolved: [], failed: [] };
-      for (const file of files) {
+      for (const { file, cutFrame } of cuts) {
         try {
           const original = await readMapsetMedia(dir, file);
-          const replacement = await removeSampleDelay(file, original);
+          const replacement = await removeSampleDelay(file, original, cutFrame);
           await writeTrimmedSample(dir, file, original, replacement);
           result.resolved.push(file);
         } catch (error) {

@@ -332,6 +332,8 @@
   "detection.sampleDelay.resolve": "Resolve selected",
   "detection.sampleDelay.resolveCount": "Resolve selected ({count})",
   "detection.sampleDelay.select": "Select {file}",
+  "detection.sampleDelay.cutStart": "Cut {cut} ms from the start.",
+  "detection.sampleDelay.listenFirst": "This part may contain sound. Listen before trimming.",
   "detection.sampleDelay.mayBeWrong": "This detection could be wrong. Please check the sample manually.",
   "detection.sampleDelay.noSamples": "No WAV or OGG samples in this mapset.",
   "detection.sampleDelay.noneChecked": "No samples could be checked.",

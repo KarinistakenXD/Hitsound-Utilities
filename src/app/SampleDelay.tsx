@@ -12,8 +12,13 @@ import { dialogMotion } from "./theme";
 const CONFIRM_SECONDS = 3;
 
 interface ScanResult {
-  warnings: { file: string; ms: number; canTrim: boolean }[];
+  warnings: { file: string; ms: number; cutFrame: number | null; cutMs: number; needsListening: boolean }[];
   unread: number;
+}
+
+export interface SampleCut {
+  file: string;
+  cutFrame: number;
 }
 
 export interface SampleDelayResolution {
@@ -21,7 +26,7 @@ export interface SampleDelayResolution {
   failed: { file: string; message: string }[];
 }
 
-export type ResolveSampleDelays = (files: string[]) => Promise<SampleDelayResolution>;
+export type ResolveSampleDelays = (cuts: SampleCut[]) => Promise<SampleDelayResolution>;
 
 export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: {
   dir?: string;
@@ -44,7 +49,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
   const [outcome, setOutcome] = useState<SampleDelayResolution | null>(null);
   const completed = useRef<string[] | undefined>(undefined);
   const readyAt = confirmation?.readyAt ?? null;
-  const eligible = onResolve ? result?.warnings.filter(({ canTrim }) => canTrim).map(({ file }) => file) ?? [] : [];
+  const eligible = onResolve ? result?.warnings.filter(({ cutFrame }) => cutFrame) ?? [] : [];
   const failures = new Map<string, string>(outcome?.failed.map(({ file, message }) => [file, message]));
   const summary = outcome && [
     outcome.resolved.length ? t("detection.sampleDelay.resolved", { count: outcome.resolved.length }) : "",
@@ -83,9 +88,11 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
           try {
             const bytes = await read(file);
             if (!current) return;
-            const { delay, format } = await inspectSample(file, bytes, decoders);
+            const { delay, format, sampleRate } = await inspectSample(file, bytes, decoders);
             if (delay && delay.onsetMs > DELAY_TARGET_MS) {
-              warnings.push({ file, ms: delay.onsetMs, canTrim: Boolean(format && delay.cutFrame) });
+              const cutFrame = format && delay.cutFrame;
+              warnings.push({ file, ms: delay.onsetMs, cutFrame, cutMs: (cutFrame ?? 0) * 1000 / sampleRate,
+                needsListening: Boolean(cutFrame && delay.needsListening) });
             }
           } catch {
             unread++;
@@ -113,7 +120,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
   }
 
   function openConfirmation() {
-    const files = eligible.filter((file) => selected.has(file));
+    const files = eligible.map(({ file }) => file).filter((file) => selected.has(file));
     if (!files.length || busy) return;
     setError(null);
     setSecondsLeft(CONFIRM_SECONDS);
@@ -129,7 +136,8 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
     setResolving(true);
     setError(null);
     try {
-      const resolution = await onResolve(confirmation.files);
+      const resolution = await onResolve(eligible.flatMap(({ file, cutFrame }) =>
+        cutFrame && confirmation.files.includes(file) ? { file, cutFrame } : []));
       const resolved = new Set(resolution.resolved);
       setOutcome(resolution);
       if (resolution.resolved.length) flash({ label: tn("island.delayFixed", resolution.resolved.length) });
@@ -199,7 +207,7 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
                         <Group justify="space-between" gap={6} role="group" aria-label={t("detection.sampleDelay.selection")}>
                           <Group gap={3}>
                             <Button size="compact-xs" variant="subtle" disabled={busy || selected.size === eligible.length}
-                              onClick={() => setSelected(new Set(eligible))}>{t("common.selectAll")}</Button>
+                              onClick={() => setSelected(new Set(eligible.map(({ file }) => file)))}>{t("common.selectAll")}</Button>
                             <Button size="compact-xs" variant="subtle" disabled={busy || selected.size === 0}
                               onClick={() => setSelected(new Set())}>{t("common.deselectAll")}</Button>
                           </Group>
@@ -210,16 +218,19 @@ export function SampleDelay({ dir, files, active, busy, readMedia, onResolve }: 
                       )}
                       <ScrollArea.Autosize mah={180} type="auto">
                         <Stack gap={4} pr="xs">
-                          {result.warnings.map(({ file, ms, canTrim }) => (
-                            <Stack key={file} className="delay-warning" gap={3}>
+                          {result.warnings.map(({ file, ms, cutFrame, cutMs, needsListening }) => (
+                            <Stack key={file} className="delay-warning" data-listen={needsListening || undefined} gap={3}>
                               <Group justify="space-between" gap={4}>
                                 <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-                                  {onResolve && canTrim && <Checkbox size="xs" checked={selected.has(file)} disabled={busy}
+                                  {onResolve && cutFrame && <Checkbox size="xs" checked={selected.has(file)} disabled={busy}
                                     aria-label={t("detection.sampleDelay.select", { file })} onChange={(event) => selectFile(file, event.currentTarget.checked)} />}
                                   {dir ? <MapsetFileLink dir={dir} file={file} /> : <Text size="sm">{file}</Text>}
                                 </Group>
                                 <Text size="sm" c="orange.3">{t("detection.sampleDelay.warning", { delay: ms.toFixed(2) })}</Text>
                               </Group>
+                              {needsListening && <Text size="xs" c="yellow.3">
+                                {t("detection.sampleDelay.cutStart", { cut: cutMs.toFixed(2) })} {t("detection.sampleDelay.listenFirst")}
+                              </Text>}
                               {failures.has(file) && <Text size="xs" c="red.3" style={{ overflowWrap: "anywhere" }}>{failures.get(file)}</Text>}
                             </Stack>
                           ))}

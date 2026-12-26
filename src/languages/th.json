@@ -332,6 +332,8 @@
   "detection.sampleDelay.resolve": "แก้ไฟล์ที่เลือก",
   "detection.sampleDelay.resolveCount": "แก้ไฟล์ที่เลือก ({count})",
   "detection.sampleDelay.select": "เลือก {file}",
+  "detection.sampleDelay.cutStart": "ตัด {cut} มิลลิวินาทีจากตอนต้น",
+  "detection.sampleDelay.listenFirst": "ช่วงนี้อาจมีเสียงอยู่ โปรดฟังก่อนตัด",
   "detection.sampleDelay.mayBeWrong": "การตรวจนี้อาจผิดได้ โปรดฟังไฟล์เสียงด้วยตัวเอง",
   "detection.sampleDelay.noSamples": "แมพเซ็ตนี้ไม่มีไฟล์เสียง WAV หรือ OGG",
   "detection.sampleDelay.noneChecked": "ตรวจไฟล์เสียงไม่ได้เลย",

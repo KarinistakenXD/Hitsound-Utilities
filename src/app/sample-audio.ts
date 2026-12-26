@@ -76,11 +76,11 @@ function measureSample(format: SampleFormat | null, channels: Float32Array[], sa
   return { format, channels, frames, sampleRate, delay: analyzeSampleDelay(channels, sampleRate) };
 }
 
-export async function removeSampleDelay(file: string, original: ArrayBuffer): Promise<Uint8Array<ArrayBuffer>> {
+export async function removeSampleDelay(file: string, original: ArrayBuffer, cut: number): Promise<Uint8Array<ArrayBuffer>> {
   const decoders = new Map<number, OfflineAudioContext>();
   const before = await inspectSample(file, original, decoders);
-  const cut = before.delay?.cutFrame;
-  if (!cut || !before.format) throw new Error("This sample needs a manual check before trimming.");
+  // Only make the cut that was shown, even if the file changed since the scan.
+  if (!cut || before.delay?.cutFrame !== cut || !before.format) throw new Error("This sample needs a manual check before trimming.");
 
   const replacement = before.format.kind === "wav"
     ? trimWave(new Uint8Array(original), before.format.wave, cut)
